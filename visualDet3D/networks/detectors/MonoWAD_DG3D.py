@@ -1,0 +1,125 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from visualDet3D.networks.utils.registry import DETECTOR_DICT
+from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DHead
+from visualDet3D.networks.heads.depth_losses import bin_depths, DepthFocalLoss
+
+from visualDet3D.networks.detectors.MonoWAD import MonoWAD
+
+
+@DETECTOR_DICT.register_module
+class MonoWAD_3D(nn.Module):
+    """
+    train.py가 cfg.detector 전체(edict)를 넘긴다.
+    여기서:
+      - MonoWAD core 호출 (DG + backbone/neck)
+      - Depth/Transformer + 3D Head loss 조립
+      - 총합 loss: L_cls + L_reg + L_depth + λ_cd(L_gc+L_ic) + λ_sd(L_fc+L_cc)
+    """
+    def __init__(self, network_cfg):
+        super(MonoWAD_3D, self).__init__()
+        self.network_cfg = network_cfg
+        self.obj_types = network_cfg.obj_types
+
+        # loss weight (config.py에서 설정 가능, 기본 0.01/0.01)
+        self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
+        self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
+
+        # core (MonoWAD)
+        self.mono_core = MonoWAD(
+            backbone_arguments=getattr(network_cfg, "mono_backbone", dict()),
+            num_classes=len(self.obj_types),
+            lambda_cd=self.lambda_cd,
+            lambda_sd=self.lambda_sd,
+        )
+
+        # depth / head
+        self.depth_loss = DepthFocalLoss(96)
+        self.bbox_head = AnchorBasedDetection3DHead(**(network_cfg.head))
+
+    # -------- train forward --------
+    def train_forward(self, *args):
+        """
+        데이터셋 collate에 따라 인자 구성이 조금 다르다.
+        - len == 6: (images, P2, annotations, bbox2d, bbox3d, depth)
+        - len == 5: (images, P2, annotations, bbox2d, bbox3d)  or (images, P2, annotations, bbox2d, bbox3d, depth)
+        """
+        if len(args) == 6:
+            left_images, P2, annotations, bbox2d_list, bbox3d, depth_gt = args
+        elif len(args) == 5:
+            left_images, P2, annotations, bbox2d_list, bbox3d = args
+            depth_gt = None
+        else:
+            raise ValueError(f"Unexpected input length: {len(args)}")
+
+        # --- core + DG ---
+        F_di, depth_pred, dg_losses = self.mono_core(dict(
+            image=left_images, P2=P2, bbox2d=bbox2d_list, training=True
+        ))
+        # dg_losses: {'L_gc','L_ic','L_fc','L_cc'}
+        depth_output = depth_pred
+        # --- depth/transformer + head ---
+        B, C, H, W = F_di.shape
+        # print(f'F_di shape : {F_di.shape}') #[1, 256, 36, 160]
+
+        # MonoWAD 내부에서 Transformer까지 돌려도 되지만, 여기서 해도 무방
+        # 검증된 기존 MonoWAD 흐름을 유지하려면, 아래 3줄 대신 core에서 feat 반환 받아도 됨.
+        # (간결성을 위해 core에서 transformer까지 inference 전용으로만 돌리고,
+        #  학습 시엔 여기서 바로 head로 사용 가능하도록 anchor-based head를 F_di에 연결해도 된다.
+        #  다만 기존 파이프를 보존하려면, transformer stage를 core에서 불러 특성정렬을 추천)
+
+        # 여기서는 간단히 F_di를 head에 직접 사용 (기존 MonoWAD 헤드 설계가 256-d 특성에 맞춰져 있음)
+        cls_preds, reg_preds = self.bbox_head(dict(features=F_di, P2=P2, image=left_images))
+        anchors = self.bbox_head.get_anchor(left_images, P2)
+        cls_loss, reg_loss, loss_dict = self.bbox_head.loss(cls_preds, reg_preds, anchors, annotations, P2)
+        # print(f"depth_loss={cls_loss.item():.4f}, reg_loss={reg_loss.item():.4f}")
+        
+        # depth loss
+        depth_gt = bin_depths(depth_gt, mode = "LID", depth_min=1, depth_max=80, num_bins=96, target=True)
+        if reg_loss.mean() > 0 and not depth_gt is None and not depth_output is None:
+            depth_gt = depth_gt.unsqueeze(1)
+            depth_loss = 1.0 * self.depth_loss(depth_output, depth_gt)
+            reg_loss += depth_loss
+            self.depth_output = depth_output.detach()
+        else:
+            loss_dict['depth_loss'] = torch.zeros_like(reg_loss)
+
+        # print(f"depth_loss={depth_loss.item():.4f}, reg_loss={reg_loss.item():.4f}")
+
+        # --- DG weighted losses (최종 합은 여기서) ---
+        L_gc, L_ic = dg_losses["L_gc"], dg_losses["L_ic"]
+        L_fc, L_cc = dg_losses["L_fc"], dg_losses["L_cc"]
+
+        L_cd = self.lambda_cd * (L_gc + L_ic)
+        L_sd = self.lambda_sd * (L_fc + L_cc)
+        l_proposed= L_cd + L_sd 
+        # total_loss = cls_loss + reg_loss + loss_depth + L_cd + L_sd
+
+        # 로그용
+        loss_dict.update({
+            "depth_loss": depth_loss.detach(),
+            "L_cd": L_cd.detach(),
+            "L_sd": L_sd.detach(),
+            "proposed_loss": l_proposed.detach(),
+        })
+
+        return cls_loss, reg_loss, l_proposed, loss_dict
+
+    # -------- test forward --------
+    @torch.no_grad()
+    def test_forward(self, left_images, P2):
+        feat, _ = self.mono_core(dict(image=left_images, P2=P2, training=False))
+        cls_preds, reg_preds = self.bbox_head(dict(features=feat, P2=P2, image=left_images))
+        anchors = self.bbox_head.get_anchor(left_images, P2)
+        scores, bboxes, cls_indexes = self.bbox_head.get_bboxes(cls_preds, reg_preds, anchors, P2, left_images)
+        return scores, bboxes, cls_indexes
+
+    # -------- wrapper --------
+    def forward(self, inputs):
+        # train.py에서 inputs가 list/tuple 형태로 들어옴
+        if isinstance(inputs, (list, tuple)) and len(inputs) >= 4:
+            return self.train_forward(*inputs)
+        else:
+            return self.test_forward(*inputs)

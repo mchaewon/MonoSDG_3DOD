@@ -1,0 +1,91 @@
+Seed :  44
+-1
+1
+Non-A100 GPU detected, using math or mem efficient attention if input tensor is on cuda
+Number of trained parameters of the model: 66430335
+Found evaluate function evaluate_kitti_obj
+Num training images: 3712
+img_id : 002589
+img_id : 003374
+img_id : 002536
+img_id : 003560
+img_id : 005527
+img_id : 004780
+img_id : 006878
+img_id : 006932
+img_id : 006072
+img_id : 005730
+img_id : 003681
+img_id : 000017
+img_id : 000796
+img_id : 003196
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 004389
+img_id : 003546
+img_id : 007094
+img_id : 005374
+img_id : 004728
+img_id : 006285
+img_id : 002923
+img_id : 002421
+img_id : 002882
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 001044
+img_id : 004628
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 006319
+img_id : 002807
+img_id : 002912
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 000304
+img_id : 006927
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 001873
+img_id : 000538
+img_id : 004448
+img_id : 002281
+img_id : 002389
+img_id : 000387
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 007114
+img_id : 003978
+img_id : 006197
+img_id : 005742
+img_id : 003935
+img_id : 005115
+img_id : 004659
+img_id : 004380
+img_id : 000460
+img_id : 003059
+img_id : 000797
+img_id : 003717
+img_id : 003382
+img_id : 003833
+/home/chaewon/SGOD/MonoWAD/visualDet3D/data/kitti/dataset/mono_dataset.py:165: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at ../torch/csrc/utils/tensor_new.cpp:245.)
+  return torch.from_numpy(rgb_images).float(), torch.tensor(calib).float(), label, bbox2ds, bbox3ds, torch.tensor(depths).float(), torch.from_numpy(foggy_images).float()
+img_id : 000389
+img_id : 003709
+img_id : 000886
+img_id : 000439
+img_id : 006277
+img_id : 001467
+img_id : 004631
+img_id : 004878
+img_id : 005160
+img_id : 006166
+img_id : 000832
+img_id : 006223
+img_id : 006191
+img_id : 004676
+img_id : 006257
+img_id : 004476
+img_id : 006888
+img_id : 004522

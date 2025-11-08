@@ -1,0 +1,100 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+def _region_avg_pool(feature_map, bbox_2d_list, scale_factor=8):
+    B, C, H, W = feature_map.shape
+    device = feature_map.device
+    pooled_out = []
+    for b in range(B):
+        boxes = bbox_2d_list[b]
+        if boxes is None or len(boxes) == 0:
+            pooled_out.append(torch.zeros(C, device=device)); continue
+        pooled_each = []
+        for box in boxes:
+            x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
+            x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
+            y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
+            if x2 <= x1 or y2 <= y1: continue
+            region = feature_map[b, :, y1:y2, x1:x2]
+            if region.numel() == 0: continue
+            pooled = region.mean(dim=(1,2))  # [C]
+            pooled_each.append(pooled)
+        if len(pooled_each) == 0:
+            pooled_out.append(torch.zeros(C, device=device))
+        else:
+            pooled_out.append(torch.stack(pooled_each, dim=0).mean(0))
+    return torch.stack(pooled_out, dim=0)  # [B,C]
+
+class _T(nn.Module):
+    def __init__(self, in_c, out_c):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Conv2d(in_c, out_c, 3, 1, 1),
+            nn.BatchNorm2d(out_c),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(out_c, out_c, 3, 1, 1),
+            nn.BatchNorm2d(out_c),
+            nn.ReLU(inplace=True),
+        )
+    def forward(self, x): return self.net(x)
+
+class SelfDistillationMonoWAD(nn.Module):
+    """
+    Single-DGOD의 Self-Distill (L_fc + L_cc)를 MonoWAD에 맞게 구현.
+    - E1/E2/E3: backbone multi-level features
+    - F_di: teacher (from EDIR)
+    - bbox_2d_list: KITTI 2D GT 리스트 (per-batch)
+    """
+    def __init__(self, ch_e1, ch_e2, ch_e3, teacher_ch=256, num_classes=3):
+        super().__init__()
+        # T1/T2/T3
+        self.T1 = _T(ch_e1, teacher_ch)
+        self.T2 = _T(ch_e2, teacher_ch)
+        self.T3 = _T(ch_e3, teacher_ch)
+        # Φ1/Φ2/Φ3 (1x1 projection)
+        self.Phi1 = nn.Conv2d(teacher_ch, teacher_ch, 1)
+        self.Phi2 = nn.Conv2d(teacher_ch, teacher_ch, 1)
+        self.Phi3 = nn.Conv2d(teacher_ch, teacher_ch, 1)
+
+        # shared classifier for region vector
+        self.cls = nn.Sequential(
+            nn.Linear(teacher_ch, teacher_ch // 2),
+            nn.ReLU(inplace=True),
+            nn.Linear(teacher_ch // 2, num_classes)
+        )
+        self.kl = nn.KLDivLoss(reduction='batchmean')
+
+    def forward(self, E1, E2, E3, F_di, bbox_2d_list, scale_factor=8):
+        # ===== L_fc =====
+        # T → Φ → resize → MSE to teacher
+        F1 = self.Phi1(self.T1(E1))
+        F2 = self.Phi2(self.T2(E2))
+        F3 = self.Phi3(self.T3(E3))
+
+        target_sz = F_di.shape[-2:]
+        F1r = F.interpolate(F1, size=target_sz, mode='bilinear', align_corners=False)
+        F2r = F.interpolate(F2, size=target_sz, mode='bilinear', align_corners=False)
+        F3r = F.interpolate(F3, size=target_sz, mode='bilinear', align_corners=False)
+
+        with torch.no_grad():
+            Tt = F_di.detach()  # teacher stop-grad
+
+        L_fc = (F.mse_loss(F1r, Tt) + F.mse_loss(F2r, Tt) + F.mse_loss(F3r, Tt)) / 3.0
+
+        # ===== L_cc =====
+        # teacher prob from F_di regions; student prob from F1/F2/F3 regions
+        with torch.no_grad():
+            t_vec = _region_avg_pool(F_di, bbox_2d_list, scale_factor)         # [B,C]
+            t_logit = self.cls(t_vec)
+            t_prob  = F.softmax(t_logit, dim=-1)                               # teacher y
+
+        L_cc = 0.0
+        for Fm in [F1, F2, F3]:
+            s_vec = _region_avg_pool(Fm, bbox_2d_list, scale_factor)
+            s_logit = self.cls(s_vec)
+            s_logprob = F.log_softmax(s_logit, dim=-1)
+            L_cc += self.kl(s_logprob, t_prob)
+        L_cc /= 3.0
+
+        return L_fc, L_cc
