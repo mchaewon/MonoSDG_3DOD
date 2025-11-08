@@ -1,5 +1,25 @@
 ## MonoWAD + Single DGOD
 
+```
+input clear image
+   ↓
+backbone (DLA102)
+   ↓
+DLAUp
+   ↓
+CyclicDisentanglement (EDIR + EDSR)
+   ↓
+Self-Distillation (T1/T2/T3 + Φ1/Φ2/Φ3, L_fc + L_cc)
+   ↓
+depth feature encoder (DFE)
+   ↓
+3D transformer (DTR)
+   ↓
+3D detection head
+
+# loss : L_cls + L_eg + L_depth  + (L_gc + L_ic + L_fc + L_cc)
+```
+
 ### 1. 환경 세팅
 
 ```
