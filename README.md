@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # <p align=center> [ECCV 2024] MonoWAD: Weather-Adaptive Diffusion Model for Robust Monocular 3D Object Detection</p>
 Official Repository for "MonoWAD: Weather-Adaptive Diffusion Model for Robust Monocular 3D Object Detection".
 
@@ -93,3 +94,7 @@ If you use MonoWAD, please consider citing:
 
 Our codes benefits from the excellent [visualDet3D](https://github.com/Owen-Liuyuxuan/visualDet3D), [MonoDTR](https://github.com/KuanchihHuang/MonoDTR), [denoising-diffusion-pytorch
 ](https://github.com/lucidrains/denoising-diffusion-pytorch).
+=======
+# MonoSDG_3DOD
+Single-Domain Generalized monocular 3D object detection 
+>>>>>>> ff5bb1dd4277d73fe2dc0c488919ee87f9243c69
