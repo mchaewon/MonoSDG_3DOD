@@ -23,8 +23,8 @@ cfg.trainer = trainer
 ## path
 path = edict()
 # path.data_path = "./generate_noise_data/noise_KITTI/compression/jpeg_q10" 
-path.data_path = "./data/KITTI/object/training" 
-path.test_path = "./data/KITTI/object/testing" 
+path.data_path = "./data/kitti/object/training" 
+path.test_path = "./data/kitti/object/testing" 
 path.visualDet3D_path = "./visualDet3D"
 path.project_path = "./workdirs"
 if not os.path.isdir(path.project_path):
@@ -38,7 +38,7 @@ if not os.path.isdir(path.log_path):
 path.checkpoint_path = os.path.join(path.project_path, "checkpoint")
 if not os.path.isdir(path.checkpoint_path):
     os.mkdir(path.checkpoint_path)
-path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoWAD_3D_latest.pth')
+# path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoWAD_3D_latest.pth')
 path.preprocessed_path = os.path.join(path.project_path, "output")
 if not os.path.isdir(path.preprocessed_path):
     os.mkdir(path.preprocessed_path)
