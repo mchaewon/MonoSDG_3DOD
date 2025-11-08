@@ -62,7 +62,6 @@ print('CUDA available: {}'.format(torch.cuda.is_available()))
 def main(config:str="config/config.py",
         gpu:int=0, 
         checkpoint_path:str="retinanet_79.pth",
-        weather:str="clear",
         split_to_test:str='validation',
         data_mode:str='origin',       # 🆕 origin | noise
         noise_type:str='compression/jpeg_q10'  # 🆕 noise 종류 (compression, blur 등)
@@ -108,7 +107,7 @@ def main(config:str="config/config.py",
     detector = detector.cuda()
 
     state_dict = torch.load(checkpoint_path, map_location=f'cuda:{cfg.trainer.gpu}')
-    detector.load_state_dict(state_dict, strict=False)
+    detector.load_state_dict(state_dict['model_state_dict'], strict=False)
     detector.eval()
 
     if 'evaluate_func' in cfg.trainer:
@@ -120,8 +119,7 @@ def main(config:str="config/config.py",
     # Run evaluation
     evaluate_detection(
         cfg, detector, dataset, None, 0,
-        result_path_split=split_to_test,
-        eval_weather_type=weather
+        result_path_split=split_to_test
     )
     print('finish')
 
