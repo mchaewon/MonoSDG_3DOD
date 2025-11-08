@@ -105,19 +105,6 @@ class MonoWAD(nn.Module):
         feat = self.dtr(depth_feat, img_feat, depth_emb)
         feat = feat.permute(0, 2, 1).view(B, C, H, W)
 
-        # if not training:
-        #     # 추론에서는 feature 반환을 위해 transformer 전처리까지 적용
-        #     B, C, H, W = F_di.shape
-        #     depth_feat = depth_feat.permute(0, 2, 3, 1).view(B, H * W, C)
-        #     depth_guide = depth_guide.argmax(1)
-        #     depth_emb = self.depth_embed(depth_guide).view(B, H * W, C)
-        #     depth_emb = self.dpe(depth_emb, (H, W))
-        #     img_feat = F_di + self.img_conv(F_di)
-        #     img_feat = img_feat.view(B, H * W, C)
-        #     feat = self.dtr(depth_feat, img_feat, depth_emb)
-        #     feat = feat.permute(0, 2, 1).view(B, C, H, W)
-        #     return feat, depth    
-
         if training:
             return F_di, depth, losses
         else:
