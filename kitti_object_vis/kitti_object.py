@@ -196,6 +196,7 @@ def show_image_with_boxes(img, objects, calib, show3d=True,save_dir="./workdirs/
     os.makedirs(save_dir, exist_ok=True)
     #img3 = np.copy(img)  # for 3d bbox
     #TODO: change the color of boxes
+    print("good")
     for obj in objects:
         if obj.type == "DontCare":
             continue
@@ -963,8 +964,8 @@ def dataset_viz(root_dir, args):
         calib = dataset.get_calibration(data_idx)
         img = dataset.get_image(data_idx)
         img_height, img_width, _ = img.shape
-        print(data_idx, "image shape: ", img.shape)
-        print(data_idx, "velo  shape: ", pc_velo.shape)
+        # print(data_idx, "image shape: ", img.shape)
+        # print(data_idx, "velo  shape: ", pc_velo.shape)
         if args.depth:
             depth, _ = dataset.get_depth(data_idx)
             print(data_idx, "depth shape: ", depth.shape)
@@ -1038,9 +1039,9 @@ def depth_to_lidar_format(root_dir, args):
         depth, _ = dataset.get_depth(data_idx)
         img = dataset.get_image(data_idx)
         img_height, img_width, _ = img.shape
-        print(data_idx, "image shape: ", img.shape)
-        print(data_idx, "velo  shape: ", pc_velo.shape)
-        print(data_idx, "depth shape: ", depth.shape)
+        # print(data_idx, "image shape: ", img.shape)
+        # print(data_idx, "velo  shape: ", pc_velo.shape)
+        # print(data_idx, "depth shape: ", depth.shape)
         # depth = cv2.cvtColor(depth, cv2.COLOR_BGR2RGB)
         # depth_height, depth_width, depth_channel = img.shape
 
@@ -1170,7 +1171,7 @@ if __name__ == "__main__":
     #     assert os.path.exists(args.dir + "/" + args.split + "/pred")
 
     if args.vis:
-        # print('vis')
+        print('vis')
         dataset_viz(args.dir, args)
 
     if args.gen_depth:

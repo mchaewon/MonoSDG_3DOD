@@ -54,7 +54,7 @@ def evaluate_kitti_obj(cfg:EasyDict,
         print(result_text)
 
     # --- Save evaluation result as TXT file ---
-    save_dir = os.path.join(os.path.dirname(cfg.path.data_path), "eval_results")
+    save_dir = os.path.join(os.path.dirname(cfg.path.project_path), "eval_results")
     os.makedirs(save_dir, exist_ok=True)
     basename = os.path.basename(cfg.path.data_path.rstrip('/'))
     # print("Saving eval result for:", basename)
@@ -68,6 +68,20 @@ def evaluate_kitti_obj(cfg:EasyDict,
             f.write("\n" + "-" * 60 + "\n")
 
     print(f"\n✅ Evaluation results saved to {save_path}\n")
+    # ================================
+    # Extract a numeric validation metric
+    # ================================
+    # 예: Car moderate 3D AP 사용
+    metric = None
+    if len(result_texts) > 0:
+        first_class = result_texts[0]       # ex: "Car AP: 72.31, 64.12, 58.20"
+        try:
+            values = first_class.split(':')[-1].split(',')
+            # moderate AP = second value
+            metric = float(values[1])
+        except:
+            metric = None
+    return metric   # ★ 여기가 매우 중요
 
 def test_one(cfg, index, dataset, model, test_func, backprojector:BackProjection, projector:BBox3dProjector, result_path):
     data = dataset[index]

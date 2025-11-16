@@ -133,9 +133,13 @@ def _cos_sim_mean(a, b):
     return (a_n * b_n).mean(dim=[1, 2, 3])  # [B]
 
 
-def _region_avg_pool(feature_map, bbox_2d_list, scale_factor=8):
+def _region_avg_pool(feature_map, bbox_2d_list, image_size):
     B, C, H, W = feature_map.shape
+    img_H, img_W=image_size
+    scale_x = img_W / W
+    scale_y = img_H / H
     device = feature_map.device
+
     pooled_out = []
     for b in range(B):
         boxes = bbox_2d_list[b]
@@ -144,11 +148,15 @@ def _region_avg_pool(feature_map, bbox_2d_list, scale_factor=8):
             continue
         pooled_each = []
         for box in boxes:
-            x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
-            x1 = max(0, min(W - 1, x1))
-            x2 = max(0, min(W, x2))
-            y1 = max(0, min(H - 1, y1))
-            y2 = max(0, min(H, y2))
+            # x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
+            # x1 = max(0, min(W - 1, x1))
+            # x2 = max(0, min(W, x2))
+            # y1 = max(0, min(H - 1, y1))
+            # y2 = max(0, min(H, y2))
+            x1 = int(box[0] / scale_x); x2 = int(box[2] / scale_x)
+            y1 = int(box[1] / scale_y); y2 = int(box[3] / scale_y)
+            x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
+            y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
             if x2 <= x1 or y2 <= y1:
                 continue
             region = feature_map[b, :, y1:y2, x1:x2]
@@ -225,7 +233,10 @@ class CyclicDisentangleMonoWAD(nn.Module):
         self.EDIR = _EDIR(channels, dropout_p=0.5)
         self.EDSR = _EDSR(channels, dropout_p=0.5)
 
-    def forward(self, Fb, bbox_2d_list=None, scale_factor=8):
+    # def forward(self, Fb, bbox_2d_list=None, scale_factor=8):
+    def forward(self, Fb, bbox_2d_list=None, image_size=None):
+        # image_size: tuple (H_img, W_img)
+
         # 1) 1st pass
         F_di = self.EDIR(Fb)   # [B,C,H,W]
         F_ds = self.EDSR(Fb)   # [B,C,H,W]
@@ -249,12 +260,12 @@ class CyclicDisentangleMonoWAD(nn.Module):
         L_gc = nce(s_di_pos, s_di_neg) + nce(s_ds_pos, s_ds_neg)
 
         # 4) L_ic (instance-level)
-        if bbox_2d_list is None:
+        if bbox_2d_list is None or image_size is None:
             L_ic = Fb.new_tensor(0.0)
         else:
-            P = _region_avg_pool(F_di, bbox_2d_list, scale_factor)
-            Pi2i = _region_avg_pool(Fi2i, bbox_2d_list, scale_factor)
-            Pi2s = _region_avg_pool(Fi2s, bbox_2d_list, scale_factor)
+            P = _region_avg_pool(F_di, bbox_2d_list, image_size)
+            Pi2i = _region_avg_pool(Fi2i, bbox_2d_list, image_size)
+            Pi2s = _region_avg_pool(Fi2s, bbox_2d_list, image_size)
 
             def cos_vec(a, b):
                 a = F.normalize(a, dim=1)

@@ -323,6 +323,7 @@ def main(config="config/config.py", experiment_name="default", world_size=1, loc
 
     # === [9] Training loop ===
     global_step = 0
+    best_metric = -1e9
 
     for epoch_num in range(start_epoch, cfg.trainer.max_epochs):
         detector.train()
@@ -371,15 +372,48 @@ def main(config="config/config.py", experiment_name="default", world_size=1, loc
         # === [11] Evaluation ===
         if is_evaluating and evaluate_detection is not None and cfg.trainer.test_iter > 0 and (epoch_num + 1) % cfg.trainer.test_iter == 0:
             print(f"\n/**** start testing after training epoch {epoch_num} ******/")
-            evaluate_detection(cfg, detector.module if is_distributed else detector, dataset_val, writer, epoch_num)
+            val_metric = evaluate_detection(cfg, detector.module if is_distributed else detector, dataset_val, writer, epoch_num)
             print(f"/**** finish testing after training epoch {epoch_num} ******/\n")
+
+            # ✅ [NEW] Best model tracking
+            if val_metric is not None and val_metric > best_metric:
+                best_metric = val_metric
+                best_epoch = epoch_num
+
+                best_path = os.path.join(cfg.path.checkpoint_path, f"{cfg.detector.name}_best.pth")
+                torch.save({
+                    'epoch': epoch_num,
+                    'val_metric': best_metric,
+                    'model_state_dict': detector.module.state_dict() if is_distributed else detector.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                    'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None
+                }, best_path)
+                print(f"✅ [BEST MODEL UPDATED] Epoch {epoch_num} | val_metric={best_metric:.4f}")
+            else:
+                print(f"Epoch {epoch_num}: val_metric={val_metric:.4f} (best={best_metric:.4f} @ {best_epoch})")
 
         if is_distributed:
             torch.distributed.barrier()
 
         if is_logging:
             writer.flush()
-
+    
+    # ==============================
+    # 1) Cosine similarity plot
+    # ==============================
+    sd = detector.module.mono_core.self_distill if is_distributed else detector.mono_core.self_distill
+    if is_logging:
+        from tools.visualize_cosine import plot_cosine_log
+        plot_cosine_log(sd)
+        print("[Distill] Cosine similarity plot saved.")
+    # ==============================
+    # 2) TSNE visualization
+    # ==============================
+    if is_logging:
+        from tools.visualize_tsne import visualize_tsne
+        visualize_tsne(sd, save_path="distill_tsne.png")
+        print("[Distill] TSNE visualization saved.")
 
 if __name__ == '__main__':
     Fire(main)
+

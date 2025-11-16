@@ -2,9 +2,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-def _region_avg_pool(feature_map, bbox_2d_list, scale_factor=8):
+def _region_avg_pool(feature_map, bbox_2d_list, image_size):
     B, C, H, W = feature_map.shape
+    img_H, img_W=image_size
     device = feature_map.device
+    scale_x = img_W / W
+    scale_y = img_H / H
+
     pooled_out = []
     for b in range(B):
         boxes = bbox_2d_list[b]
@@ -12,9 +16,22 @@ def _region_avg_pool(feature_map, bbox_2d_list, scale_factor=8):
             pooled_out.append(torch.zeros(C, device=device)); continue
         pooled_each = []
         for box in boxes:
-            x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
-            x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
-            y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
+            # x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
+            # x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
+            # y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
+
+            # Convert image pixel coords → feature map coords
+            x1 = int(box[0].item() / scale_x)
+            y1 = int(box[1].item() / scale_y)
+            x2 = int(box[2].item() / scale_x)
+            y2 = int(box[3].item() / scale_y)
+
+            # Clamp to valid region
+            x1 = max(0, min(W - 1, x1))
+            x2 = max(0, min(W, x2))
+            y1 = max(0, min(H - 1, y1))
+            y2 = max(0, min(H, y2))
+            
             if x2 <= x1 or y2 <= y1: continue
             region = feature_map[b, :, y1:y2, x1:x2]
             if region.numel() == 0: continue
@@ -46,8 +63,9 @@ class SelfDistillationMonoWAD(nn.Module):
     - F_di: teacher (from EDIR)
     - bbox_2d_list: KITTI 2D GT 리스트 (per-batch)
     """
-    def __init__(self, ch_e1, ch_e2, ch_e3, teacher_ch=256, num_classes=3):
+    def __init__(self, ch_e1, ch_e2, ch_e3, teacher_ch=256, num_classes=3, enable_logging=True):
         super().__init__()
+        self.enable_logging = enable_logging
         # T1/T2/T3
         self.T1 = _T(ch_e1, teacher_ch)
         self.T2 = _T(ch_e2, teacher_ch)
@@ -65,7 +83,24 @@ class SelfDistillationMonoWAD(nn.Module):
         )
         self.kl = nn.KLDivLoss(reduction='batchmean')
 
-    def forward(self, E1, E2, E3, F_di, bbox_2d_list, scale_factor=8):
+        # --------- (추가) 로깅 용 리스트 ---------
+        self.cosine_log = {
+            "F1": [],
+            "F2": [],
+            "F3": [],
+        }
+        # ---- (추가) TSNE용 prototype 저장 ----
+        self.tsne_buffer = {
+            "teacher": [],
+            "F1": [],
+            "F2": [],
+            "F3": [],
+        }
+
+    def cosine_sim(self, a, b):
+        return F.cosine_similarity(a.flatten(), b.flatten(), dim=0).item()
+
+    def forward(self, E1, E2, E3, F_di, bbox_2d_list, image_size=None):
         # ===== L_fc =====
         # T → Φ → resize → MSE to teacher
         F1 = self.Phi1(self.T1(E1))
@@ -85,16 +120,39 @@ class SelfDistillationMonoWAD(nn.Module):
         # ===== L_cc =====
         # teacher prob from F_di regions; student prob from F1/F2/F3 regions
         with torch.no_grad():
-            t_vec = _region_avg_pool(F_di, bbox_2d_list, scale_factor)         # [B,C]
+            t_vec = _region_avg_pool(F_di, bbox_2d_list, image_size)         # [B,C]
             t_logit = self.cls(t_vec)
             t_prob  = F.softmax(t_logit, dim=-1)                               # teacher y
 
         L_cc = 0.0
+        s_vecs = []
         for Fm in [F1, F2, F3]:
-            s_vec = _region_avg_pool(Fm, bbox_2d_list, scale_factor)
+            s_vec = _region_avg_pool(Fm, bbox_2d_list, image_size)
+            s_vecs.append(s_vec)
             s_logit = self.cls(s_vec)
             s_logprob = F.log_softmax(s_logit, dim=-1)
             L_cc += self.kl(s_logprob, t_prob)
         L_cc /= 3.0
+
+        # ====================================================
+        #           ★ TensorBoard 없이 로깅 (리스트 저장)
+        # ====================================================
+        if self.enable_logging:
+            
+            # 1) Cosine similarity 저장
+            cos_F1 = self.cosine_sim(F1r, Tt)
+            cos_F2 = self.cosine_sim(F2r, Tt)
+            cos_F3 = self.cosine_sim(F3r, Tt)
+
+            self.cosine_log["F1"].append(cos_F1)
+            self.cosine_log["F2"].append(cos_F2)
+            self.cosine_log["F3"].append(cos_F3)
+
+            # 2) TSNE buffer 저장
+            self.tsne_buffer["teacher"].append(t_vec.cpu())
+            self.tsne_buffer["F1"].append(s_vecs[0].cpu())
+            self.tsne_buffer["F2"].append(s_vecs[1].cpu())
+            self.tsne_buffer["F3"].append(s_vecs[2].cpu())
+
 
         return L_fc, L_cc

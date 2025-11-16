@@ -30,6 +30,7 @@ class dfe_module(nn.Module):
     def __init__(self, in_channels, out_channels):
         super(dfe_module, self).__init__()
         self.softmax = nn.Softmax(dim=-1)
+        # print(f'in_channels : {in_channels}, out_channels : {out_channels}')
         self.conv1 = nn.Sequential(nn.Conv2d(in_channels, out_channels, 1, bias=False),
                                 nn.BatchNorm2d(out_channels),
                                 nn.ReLU(True),
@@ -42,7 +43,8 @@ class dfe_module(nn.Module):
 
         #depth prototype
         feat_ffm = self.conv1(feat_ffm)
-        _, C, _, _ = feat_ffm.size()
+
+        _, C, _, _ = feat_ffm.size() 
 
         proj_query = coarse_x.view(N, D, -1)
         proj_key = feat_ffm.view(N, C, -1).permute(0, 2, 1)
@@ -56,5 +58,6 @@ class dfe_module(nn.Module):
         out = torch.bmm(attention, proj_value)
         out = out.view(N, C, H, W)
         out = self.conv2(out)
+        # print(f'out.shape : {out.shape}')
 
         return out
