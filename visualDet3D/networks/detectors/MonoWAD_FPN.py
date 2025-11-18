@@ -106,18 +106,6 @@ class MonoWAD_FPN(nn.Module):
     # ------------------------------------------
     @torch.no_grad()
     def _select_geom_channels(self, F_di):
-        if not self.use_geom_select:
-            # ========================================================
-            # OPTION OFF: geometry 채널 선택 비활성화 → 전체 256 채널 사용
-            # ========================================================
-            # but input_proj expects (256+k_geom). So:
-            # F_geom should still be shape [B,k_geom,H,W].
-            # simplest: take first k_geom channels.
-            return torch.arange(self.k_geom, device=F_di.device)
-
-        # ========================================================
-        # OPTION ON: 기존 geometry-sensitive channel selection
-        # ========================================================
         B, C, H, W = F_di.shape
         ch_var = F_di.var(dim=(0, 2, 3), unbiased=False)
         ch_grad = self._sobel_energy_per_channel(F_di)
