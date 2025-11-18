@@ -14,9 +14,7 @@ MonoWAD_FPN : Single-DGOD backbone (FPN), cyclic_disentangle + self distillation
 
 -> sobel edge loss는 True, False 끄고 켤 수 있게 코드 수정.
 
-FPN만 적용 : MonoWAD_FPN + MonoWAD_DG3D, config
-
-FPN + edge 적용 : MonoWAD_FPN + MonoWAD_FPN3D, config_edge
+FPN + edge 적용(선택, edge 끄면 FPN만 적용) : MonoWAD_FPN + MonoWAD_FPN3D, config_edge
 
 ## heads
 

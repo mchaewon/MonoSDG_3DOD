@@ -186,9 +186,6 @@ class MonoWAD_FPN(nn.Module):
             F_geom = F_di[:, geom_idx, :, :]                 # [B,k_geom,H,W]
             self.last_F_geom = F_geom
 
-            # =========================================
-            # 6) Depth + Transformer
-            # =========================================
             F_depth_in = torch.cat([F_di, F_geom], dim=1)    # [B,256+k_geom,H,W]
             F_depth_in = self.input_proj(F_depth_in)         # [B,256,H,W]
 
@@ -200,6 +197,9 @@ class MonoWAD_FPN(nn.Module):
 
             B, C, H, W = F_di.shape
 
+        # =========================================
+        # 6) Depth + Transformer
+        # =========================================
         depth_feat = depth_feat.permute(0, 2, 3, 1).reshape(B, H * W, C)
 
         depth_guide = depth_guide.argmax(1)
