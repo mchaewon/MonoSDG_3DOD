@@ -1,6 +1,9 @@
+import os
 import torch
+import numpy as np
 import torch.nn as nn
 import torch.nn.functional as F
+import matplotlib.pyplot as plt
 
 from visualDet3D.networks.backbones.dla import dla102
 from visualDet3D.networks.backbones.dlaup import DLAUp
@@ -54,6 +57,12 @@ class MonoWAD(nn.Module):
         # loss weight 저장(여기서는 합치지 않고, 상위(MonoWAD_3D)에서 조립하도록 losses dict만 반환)
         self.lambda_cd = float(lambda_cd)
         self.lambda_sd = float(lambda_sd)
+        # Debug flag
+        self.debug_visualize = True
+        # iteration counter
+        self.iter_count = 0
+        # create folder for visualization outputs
+        # os.makedirs("./feature_depth_vis", exist_ok=True)
 
     @torch.no_grad()
     def _get_E123(self, levels):
@@ -69,6 +78,8 @@ class MonoWAD(nn.Module):
     def forward(self, x: dict):
         training = bool(x.get("training", False))
         images = x["image"]
+        if training:
+            self.iter_count += 1
 
         # Backbone & Neck
         levels = self.backbone(images)
@@ -87,11 +98,17 @@ class MonoWAD(nn.Module):
             L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
             # F_di shape : torch.Size([1, 256, 36, 160])
             # F_ds shape : torch.Size([1, 256, 36, 160])
+
+            # >>> 100 iter마다 F_di 시각화 <<<
+            if training and self.debug_visualize and (self.iter_count % 3600 == 0):
+                self.visualize_feature(F_di, images.shape[-2:], f"./feature_depth_vis/F_di_iter{self.iter_count}.png")
+                self.visualize_feature(F_ds, images.shape[-2:], f"./feature_depth_vis/F_ds_iter{self.iter_count}.png")
             
         else:
             # 테스트 모드용 (no GT)
             F_di, F_ds, _ = self.cyclic(Fb, bbox_2d_list=None, image_size=images.shape[-2:])
             L_gc = L_ic = torch.zeros(1, device=Fb.device)
+
 
         losses = {"L_gc": L_gc, "L_ic": L_ic,
                 "L_fc": torch.zeros_like(L_gc), "L_cc": torch.zeros_like(L_gc)}
@@ -102,14 +119,51 @@ class MonoWAD(nn.Module):
             losses["L_fc"] = L_fc
             losses["L_cc"] = L_cc
 
+        # ============================
+        # Feature Monitoring Block
+        # ============================
+        if training and (self.iter_count % 100 == 0):  # 원하는 주기로 조절
+            with torch.no_grad():
+                # 1) Variance
+                var_di = F_di.var().detach()
+                var_ds = F_ds.var().detach()
+
+                # 2) Mean L2 distance
+                l2_dist = ((F_di - F_ds) ** 2).mean().detach()
+
+                # 3) Cosine Similarity
+                cos_sim = F.cosine_similarity(
+                    F_di.flatten(1),
+                    F_ds.flatten(1)
+                ).mean().detach()
+
+                # ========== Terminal Print Formatting (MonoWAD style) ==========
+                log_str = (
+                    f"[MonoWAD] Iter: {self.iter_count} | "
+                    f"F_di_var: {var_di.item():.4f} | "
+                    f"F_ds_var: {var_ds.item():.4f} | "
+                    f"Cos: {cos_sim.item():.4f} | "
+                    f"L2: {l2_dist.item():.4f}"
+                )
+                print(log_str)
+
+                # ========== Tensorboard Logging ==========
+                if hasattr(self, 'writer') and self.writer is not None:
+                    step = self.iter_count
+                    self.writer.add_scalar("feat/F_di_var", var_di.item(), step)
+                    self.writer.add_scalar("feat/F_ds_var", var_ds.item(), step)
+                    self.writer.add_scalar("feat/cos_sim", cos_sim.item(), step)
+                    self.writer.add_scalar("feat/l2_dist", l2_dist.item(), step)
+                    self.writer.add_text("feat_monitor/log", log_str, step)
+
         # (4) Depth + Transformer
-        F_depth = torch.cat([F_di, F_ds], dim=1) 
-        F_depth = self.input_proj(F_depth) # 512 -> 256 # f_di와 f_ds를 하나의 공간으로 alignment해줌.
-
-        depth, depth_guide, depth_feat = self.dfe(F_depth)
+        depth, depth_guide, depth_feat = self.dfe(F_di) #F_di 만 넣었을 때도 보기
         # print(f'depth_feat shape : {depth_feat.shape}') #[1, 256, 36, 160]
+        # >>> depth_pred 시각화 <<<
+        if self.debug_visualize and (self.iter_count % 3600 == 0):
+            self.visualize_depth(depth, f"./feature_depth_vis/depth_iter{self.iter_count}.png")
 
-        B, C, H, W = F_depth.shape #[1, 512, 36, 160]
+        B, C, H, W = F_di.shape #[1, 256, 36, 160]
         depth_feat = depth_feat.permute(0, 2, 3, 1).view(B, H * W, C)
 
         depth_guide = depth_guide.argmax(1)
@@ -117,13 +171,63 @@ class MonoWAD(nn.Module):
         depth_emb = self.dpe(depth_emb, (H, W))
         #왜 img_conv(F_di)랑 F_di랑 또 더하는지???
         # img_feat = F_di + self.img_conv(F_di)
-        img_feat = F_di + self.img_conv(F_ds) #[1, 256, 36, 160]
+        img_feat = F_di + self.img_conv(F_di) #[1, 256, 36, 160]
         # print(f'img_feat shape : {img_feat.shape}') 
         img_feat = img_feat.view(B, H * W, C) #[1, 5760, 256]
         feat = self.dtr(depth_feat, img_feat, depth_emb)
         feat = feat.permute(0, 2, 1).view(B, C, H, W)
 
+        # >>> 100 iter마다 F_di 시각화 <<<
+        if training and self.debug_visualize and (self.iter_count % 3600 == 0):
+            self.visualize_feature(feat, images.shape[-2:], f"./feature_depth_vis/final_feat_iter{self.iter_count}.png")
+
         if training:
             return F_di, depth, losses
         else:
             return F_di, depth
+
+
+    def visualize_feature(self, feat, img_size, save_path):
+        feat = feat[0]  # (C, h, w)
+        C, h, w = feat.shape
+        H, W = img_size
+
+        # 채널 평균
+        feat_map = feat.mean(dim=0, keepdim=True).unsqueeze(0)
+        feat_map = F.interpolate(feat_map, size=(H, W), mode="bilinear", align_corners=False)[0, 0]
+
+        feat_map = feat_map.detach().cpu().numpy()
+        feat_map -= feat_map.min()
+        feat_map /= (feat_map.max() + 1e-8)
+
+        # --- 자동 figsize 계산 ---
+        aspect_ratio = W / H
+        figsize_width = 4 * aspect_ratio
+        figsize_height = 4
+
+        plt.figure(figsize=(figsize_width, figsize_height))
+        plt.imshow(feat_map, cmap='turbo')
+        plt.colorbar(fraction=0.046, pad=0.04)
+        plt.axis('off')
+        plt.savefig(save_path, dpi=250, bbox_inches='tight')
+        plt.close()
+        
+    def visualize_depth(self, depth_pred, save_path):
+        depth = depth_pred[0, 0].detach().cpu().numpy()
+        h, w = depth.shape
+
+        maxv = np.percentile(depth, 95)
+        depth = np.clip(depth, 0, maxv)
+        depth = (depth - depth.min()) / (depth.max() - depth.min() + 1e-8)
+
+        # --- 자동 figsize 계산 ---
+        aspect_ratio = w / h
+        figsize_width = 4 * aspect_ratio
+        figsize_height = 4
+
+        plt.figure(figsize=(figsize_width, figsize_height))
+        plt.imshow(depth, cmap='turbo')
+        plt.colorbar(fraction=0.046, pad=0.04)
+        plt.axis('off')
+        plt.savefig(save_path, dpi=250, bbox_inches='tight')
+        plt.close()

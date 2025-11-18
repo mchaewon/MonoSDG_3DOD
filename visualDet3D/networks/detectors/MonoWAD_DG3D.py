@@ -79,6 +79,7 @@ class MonoWAD_3D(nn.Module):
         # depth loss
         depth_gt = bin_depths(depth_gt, mode = "LID", depth_min=1, depth_max=80, num_bins=96, target=True)
         if reg_loss.mean() > 0 and not depth_gt is None and not depth_output is None:
+            # print(f'depth loss : {depth_gt.shape}') #[1, 72, 320]
             depth_gt = depth_gt.unsqueeze(1)
             depth_loss = 1.0 * self.depth_loss(depth_output, depth_gt)
             reg_loss += depth_loss
