@@ -107,13 +107,17 @@ cfg.data = data
 ## networks
 detector = edict()
 detector.obj_types = cfg.obj_types
-detector.name = 'MonoWAD_3D_edge'
+detector.name = 'MonoWAD_FPN3D'
 detector.mono_backbone = edict()
 
 # ===== [★ 추가] DG 손실 가중치 =====
 detector.lambda_cd = 0.003   # (L_gc + L_ic): cyclic disentanglement weight
 detector.lambda_sd = 0.001   # (L_fc + L_cc): self-distillation weight
 detector.lambda_edge=0.001
+detector.k_geom=32
+detector.alpha_var=1.0
+detector.beta_grad=1.0
+detector.use_geom_select=False
 # ================================
 
 head_loss = edict(

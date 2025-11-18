@@ -10,15 +10,20 @@ from visualDet3D.networks.detectors.MonoWAD_FPN import MonoWAD_FPN  # 또는 Mon
 
 
 @DETECTOR_DICT.register_module
-class MonoWAD_3D_edge(nn.Module):
+class MonoWAD_FPN3D(nn.Module):
     def __init__(self, network_cfg):
-        super(MonoWAD_3D_edge, self).__init__()
+        super(MonoWAD_FPN3D, self).__init__()
         self.network_cfg = network_cfg
         self.obj_types = network_cfg.obj_types
 
         self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
         self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
         self.lambda_edge = float(getattr(network_cfg, "lambda_edge", 0.01))  # edge loss 가중치
+        self.k_geom = float(getattr(network_cfg, "k_geom", 32))  
+        self.alpha_var = float(getattr(network_cfg, "alpha_var", 1.0))  
+        self.beta_grad = float(getattr(network_cfg, "beta_grad", 1.0))  
+        self.use_geom_select = getattr(network_cfg, "use_geom_select", False)
+        
 
         # core (MonoWAD / MonoWAD_FPN)
         self.mono_core = MonoWAD(
@@ -26,6 +31,10 @@ class MonoWAD_3D_edge(nn.Module):
             num_classes=len(self.obj_types),
             lambda_cd=self.lambda_cd,
             lambda_sd=self.lambda_sd,
+            k_geom= self.k_geom, 
+            alpha_var = self.alpha_var,
+            beta_grad = self.beta_grad,
+            use_geom_select = self.use_geom_select
         )
 
         # depth / head
@@ -95,14 +104,21 @@ class MonoWAD_3D_edge(nn.Module):
             depth_gt = None
 
         # === MonoWAD_FPN 실행 ===
-        F_di, depth_pred, dg_losses, extra = self.mono_core(dict(
-            image=left_images,
-            P2=P2,
-            bbox2d=bbox2d_list,
-            training=True
-        ))
-
-        F_geom = extra["F_geom"]   # [B,k_geom,H,W]
+        if self.use_geom_select: # True
+            F_di, depth_pred, dg_losses, extra = self.mono_core(dict(
+                image=left_images,
+                P2=P2,
+                bbox2d=bbox2d_list,
+                training=True
+            ))
+            F_geom = extra["F_geom"]   # [B,k_geom,H,W]
+        else:
+            F_di, depth_pred, dg_losses = self.mono_core(dict(
+                image=left_images,
+                P2=P2,
+                bbox2d=bbox2d_list,
+                training=True
+            ))
 
         # === detection loss ===
         cls_preds, reg_preds = self.bbox_head(dict(features=F_di, P2=P2, image=left_images))
@@ -124,32 +140,33 @@ class MonoWAD_3D_edge(nn.Module):
             depth_gt_bin = None
             loss_dict["depth_loss"] = torch.zeros_like(reg_loss)
 
-        # ================================
-        #      🔥 Geometry Edge Loss
-        # ================================
-        if depth_gt_bin is not None:
-            # 1) depth edge (GT)
-            depth_edge = self.sobel_single(depth_gt_bin.float())   # [B,1,H,W]
+        if self.use_geom_select:
+            # ================================
+            #      🔥 Geometry Edge Loss
+            # ================================
+            if depth_gt_bin is not None:
+                # 1) depth edge (GT)
+                depth_edge = self.sobel_single(depth_gt_bin.float())   # [B,1,H,W]
 
-            # 2) geometry edge per-channel
-            geom_edges = self.sobel_per_channel(F_geom.float())    # [B,k_geom,H,W]
+                # 2) geometry edge per-channel
+                geom_edges = self.sobel_per_channel(F_geom.float())    # [B,k_geom,H,W]
 
-            # 3) 채널 score 계산
-            ch_score = self._channel_score(F_geom, geom_edges)     # [k_geom]
+                # 3) 채널 score 계산
+                ch_score = self._channel_score(F_geom, geom_edges)     # [k_geom]
 
-            # 4) softmax로 가중치 생성
-            w = F.softmax(ch_score, dim=0).view(1, -1, 1, 1)       # [1,k,1,1]
+                # 4) softmax로 가중치 생성
+                w = F.softmax(ch_score, dim=0).view(1, -1, 1, 1)       # [1,k,1,1]
 
-            # 5) weighted sum of edge maps → [B,1,H,W]
-            geom_edge = (geom_edges * w).sum(dim=1, keepdim=True)
+                # 5) weighted sum of edge maps → [B,1,H,W]
+                geom_edge = (geom_edges * w).sum(dim=1, keepdim=True)
 
-            # 6) L1 edge consistency
-            L_edge = F.l1_loss(geom_edge, depth_edge)
+                # 6) L1 edge consistency
+                L_edge = F.l1_loss(geom_edge, depth_edge)
 
-            reg_loss += self.lambda_edge * L_edge
-            loss_dict["L_edge"] = L_edge.detach()
-        else:
-            loss_dict["L_edge"] = torch.zeros_like(reg_loss)
+                reg_loss += self.lambda_edge * L_edge
+                loss_dict["L_edge"] = L_edge.detach()
+            else:
+                loss_dict["L_edge"] = torch.zeros_like(reg_loss)
 
         # === DG losses ===
         L_cd = self.lambda_cd * (dg_losses["L_gc"] + dg_losses["L_ic"])

@@ -31,7 +31,7 @@ class MonoWAD_FPN(nn.Module):
     def __init__(self, backbone_depth=101, num_classes=3,
                  lambda_cd=0.01, lambda_sd=0.01,
                  k_geom=32,
-                 alpha_var=1.0, beta_grad=1.0):
+                 alpha_var=1.0, beta_grad=1.0, use_geom_select=True):
         super().__init__()
 
         # === ResNet-FPN Backbone ===
@@ -44,6 +44,7 @@ class MonoWAD_FPN(nn.Module):
         self.k_geom = k_geom
         self.alpha_var = alpha_var   # 채널 분산 가중
         self.beta_grad = beta_grad   # 채널 gradient(엣지 에너지) 가중
+        self.use_geom_select = use_geom_select
 
         # === DG modules ===
         self.cyclic = CyclicDisentangleMonoWAD(self.output_channel_num)
@@ -105,27 +106,25 @@ class MonoWAD_FPN(nn.Module):
     # ------------------------------------------
     @torch.no_grad()
     def _select_geom_channels(self, F_di):
-        """
-        Geometry-sensitive channel selection using:
+        if not self.use_geom_select:
+            # ========================================================
+            # OPTION OFF: geometry 채널 선택 비활성화 → 전체 256 채널 사용
+            # ========================================================
+            # but input_proj expects (256+k_geom). So:
+            # F_geom should still be shape [B,k_geom,H,W].
+            # simplest: take first k_geom channels.
+            return torch.arange(self.k_geom, device=F_di.device)
 
-        S_i = alpha * Var_i + beta * Grad_i
-
-        Returns:
-            idx: LongTensor of shape [k_geom]
-        """
+        # ========================================================
+        # OPTION ON: 기존 geometry-sensitive channel selection
+        # ========================================================
         B, C, H, W = F_di.shape
-
-        # 1) 채널 분산
-        ch_var = F_di.var(dim=(0, 2, 3), unbiased=False)  # [C]
-
-        # 2) 채널 gradient 에너지 (Sobel 기반)
-        ch_grad = self._sobel_energy_per_channel(F_di)    # [C]
-
-        # 3) 스코어 결합
-        score = self.alpha_var * ch_var + self.beta_grad * ch_grad  # [C]
+        ch_var = F_di.var(dim=(0, 2, 3), unbiased=False)
+        ch_grad = self._sobel_energy_per_channel(F_di)
+        score = self.alpha_var * ch_var + self.beta_grad * ch_grad
 
         k = min(self.k_geom, C)
-        idx = torch.topk(score, k=k, largest=True)[1]     # [k]
+        idx = torch.topk(score, k=k, largest=True)[1]
         return idx
 
     def forward(self, x: dict):
@@ -194,19 +193,24 @@ class MonoWAD_FPN(nn.Module):
         # =========================================
         # 5) Geometry-sensitive channels = F_geom
         # =========================================
-        geom_idx = self._select_geom_channels(F_di)      # [k_geom]
-        F_geom = F_di[:, geom_idx, :, :]                 # [B,k_geom,H,W]
-        self.last_F_geom = F_geom
+        if self.use_geom_select: #True
+            geom_idx = self._select_geom_channels(F_di)      # [k_geom]
+            F_geom = F_di[:, geom_idx, :, :]                 # [B,k_geom,H,W]
+            self.last_F_geom = F_geom
 
-        # =========================================
-        # 6) Depth + Transformer
-        # =========================================
-        F_depth_in = torch.cat([F_di, F_geom], dim=1)    # [B,256+k_geom,H,W]
-        F_depth_in = self.input_proj(F_depth_in)         # [B,256,H,W]
+            # =========================================
+            # 6) Depth + Transformer
+            # =========================================
+            F_depth_in = torch.cat([F_di, F_geom], dim=1)    # [B,256+k_geom,H,W]
+            F_depth_in = self.input_proj(F_depth_in)         # [B,256,H,W]
 
-        depth, depth_guide, depth_feat = self.dfe(F_depth_in)
+            depth, depth_guide, depth_feat = self.dfe(F_depth_in)
 
-        B, C, H, W = F_depth_in.shape
+            B, C, H, W = F_depth_in.shape
+        else:
+            depth, depth_guide, depth_feat = self.dfe(F_di)
+
+            B, C, H, W = F_di.shape
 
         depth_feat = depth_feat.permute(0, 2, 3, 1).reshape(B, H * W, C)
 
@@ -225,6 +229,9 @@ class MonoWAD_FPN(nn.Module):
         # =========================================
         if not training:
             return F_di, depth
+        
+        if not self.use_geom_select:
+            return F_di, depth, losses_dg
 
         return F_di, depth, losses_dg, {
             "F_geom": F_geom,        # [B,k_geom,H,W]

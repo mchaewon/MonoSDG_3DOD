@@ -17,7 +17,7 @@ from visualDet3D.networks.detectors.dtr import DepthAwareTransformer
 from visualDet3D.networks.detectors.cyclic_disentangle_monowad import CyclicDisentangleMonoWAD
 from visualDet3D.networks.detectors.self_distill_monowad import SelfDistillationMonoWAD
 
-
+# MonoWAD_DG
 class MonoWAD(nn.Module):
     """
     MonoWAD core:
@@ -29,6 +29,7 @@ class MonoWAD(nn.Module):
     """
     def __init__(self, backbone_arguments=dict(), num_classes=3,
                  lambda_cd=0.01, lambda_sd=0.01):
+        #MonoWAD_DG
         super(MonoWAD, self).__init__()
 
         # === Backbone / Neck ===

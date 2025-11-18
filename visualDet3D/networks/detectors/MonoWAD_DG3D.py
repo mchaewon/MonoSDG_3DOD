@@ -6,9 +6,10 @@ from visualDet3D.networks.utils.registry import DETECTOR_DICT
 from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DHead
 from visualDet3D.networks.heads.depth_losses import bin_depths, DepthFocalLoss
 
+#MonoWAD_DG로 변경
 from visualDet3D.networks.detectors.MonoWAD import MonoWAD
 
-
+# 파일명으로 MonoWAD_3D로 변경
 @DETECTOR_DICT.register_module
 class MonoWAD_3D(nn.Module):
     """
