@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from easydict import EasyDict as edict
 
 from visualDet3D.networks.utils.registry import DETECTOR_DICT
 from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DHead
@@ -16,21 +17,30 @@ class MonoWAD_FPN3D(nn.Module):
         self.network_cfg = network_cfg
         self.obj_types = network_cfg.obj_types
 
-        self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
-        self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
-        self.lambda_edge = float(getattr(network_cfg, "lambda_edge", 0.01))  # edge loss 가중치
-        self.k_geom = float(getattr(network_cfg, "k_geom", 32))  
-        self.alpha_var = float(getattr(network_cfg, "alpha_var", 1.0))  
-        self.beta_grad = float(getattr(network_cfg, "beta_grad", 1.0))  
-        self.use_geom_select = getattr(network_cfg, "use_geom_select", False)
+        # self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
+        # self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
+        # self.lambda_edge = float(getattr(network_cfg, "lambda_edge", 0.01))  # edge loss 가중치
+        # self.k_geom = float(getattr(network_cfg, "k_geom", 32))  
+        # self.alpha_var = float(getattr(network_cfg, "alpha_var", 1.0))  
+        # self.beta_grad = float(getattr(network_cfg, "beta_grad", 1.0))  
+        # self.use_geom_select = getattr(network_cfg, "use_geom_select", False)
+
+        extra = getattr(network_cfg, "extra_args", edict())
+
+        self.lambda_cd = getattr(extra, "lambda_cd", 0.003)
+        self.lambda_sd = getattr(extra, "lambda_sd", 0.001)
+        self.lambda_edge = getattr(extra, "lambda_edge", 0.001)
+
+        self.k_geom = getattr(extra, "k_geom", 32)
+        self.alpha_var = getattr(extra, "alpha_var", 1.0)
+        self.beta_grad = getattr(extra, "beta_grad", 1.0)
+        self.use_geom_select = getattr(extra, "use_geom_select", False)
         
 
         # core (MonoWAD / MonoWAD_FPN)
-        self.mono_core = MonoWAD(
+        self.mono_core = MonoWAD_FPN(
             backbone_arguments=getattr(network_cfg, "mono_backbone", dict()),
             num_classes=len(self.obj_types),
-            lambda_cd=self.lambda_cd,
-            lambda_sd=self.lambda_sd,
             k_geom= self.k_geom, 
             alpha_var = self.alpha_var,
             beta_grad = self.beta_grad,

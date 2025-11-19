@@ -28,14 +28,14 @@ class MonoWAD_FPN(nn.Module):
     - Self-Distillation: E1,E2,E3 = C3,C4,C5
     """
 
-    def __init__(self, backbone_depth=101, num_classes=3,
-                 lambda_cd=0.01, lambda_sd=0.01,
+    def __init__(self, backbone_arguments=dict(), num_classes=3,
                  k_geom=32,
                  alpha_var=1.0, beta_grad=1.0, use_geom_select=True):
         super().__init__()
 
         # === ResNet-FPN Backbone ===
-        self.backbone = ResNetFPNBackbone(depth=backbone_depth, pretrained=True)
+        self.depth = backbone_arguments.get("backbone_depth", 101)
+        self.backbone = ResNetFPNBackbone(depth=self.depth, pretrained=True)
 
         # FPN 출력 채널 수
         self.output_channel_num = self.backbone.out_channels  # 256
@@ -65,9 +65,6 @@ class MonoWAD_FPN(nn.Module):
         self.dpe = DepthAwarePosEnc(self.output_channel_num)
         self.dtr = DepthAwareTransformer(self.output_channel_num)
         self.img_conv = nn.Conv2d(self.output_channel_num, self.output_channel_num, kernel_size=3, padding=1)
-
-        self.lambda_cd = float(lambda_cd)
-        self.lambda_sd = float(lambda_sd)
 
         self.debug_visualize = True
         self.iter_count = 0

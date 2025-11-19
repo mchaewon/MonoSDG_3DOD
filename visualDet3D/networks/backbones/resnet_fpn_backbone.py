@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 # --- 여기 두 줄은 네가 올린 resnet_fpn.py 기준 경로에 맞춰 수정 ---
-from model.faster_rcnn.resnet_fpn import resnet50, resnet101   # 이미지넷 pretrained ResNet
+from fpn.model.faster_rcnn.resnet_fpn import resnet50, resnet101   # 이미지넷 pretrained ResNet
 
 class ResNetFPNBackbone(nn.Module):
     """

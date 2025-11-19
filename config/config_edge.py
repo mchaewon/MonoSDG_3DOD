@@ -29,7 +29,7 @@ path.visualDet3D_path = "./visualDet3D"
 path.project_path = "./workdirs"
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
-path.project_path = os.path.join(path.project_path, 'MonoWAD_edge')
+path.project_path = os.path.join(path.project_path, 'MonoWAD_FPN')
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
 path.log_path = os.path.join(path.project_path, "log")
@@ -38,7 +38,7 @@ if not os.path.isdir(path.log_path):
 path.checkpoint_path = os.path.join(path.project_path, "checkpoint")
 if not os.path.isdir(path.checkpoint_path):
     os.mkdir(path.checkpoint_path)
-path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoWAD_3D_latest.pth')
+# path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoWAD_3D_latest.pth')
 path.preprocessed_path = os.path.join(path.project_path, "output")
 if not os.path.isdir(path.preprocessed_path):
     os.mkdir(path.preprocessed_path)
@@ -108,16 +108,28 @@ cfg.data = data
 detector = edict()
 detector.obj_types = cfg.obj_types
 detector.name = 'MonoWAD_FPN3D'
-detector.mono_backbone = edict()
+detector.mono_backbone = edict(
+    name='ResNet',
+    backbone_depth=101
+)
 
 # ===== [★ 추가] DG 손실 가중치 =====
-detector.lambda_cd = 0.003   # (L_gc + L_ic): cyclic disentanglement weight
-detector.lambda_sd = 0.001   # (L_fc + L_cc): self-distillation weight
-detector.lambda_edge=0.001
-detector.k_geom=32
-detector.alpha_var=1.0
-detector.beta_grad=1.0
-detector.use_geom_select=False
+# detector.lambda_cd = 0.003   # (L_gc + L_ic): cyclic disentanglement weight
+# detector.lambda_sd = 0.001   # (L_fc + L_cc): self-distillation weight
+# detector.lambda_edge=0.001
+# detector.k_geom=32
+# detector.alpha_var=1.0
+# detector.beta_grad=1.0
+# detector.use_geom_select=False
+detector.extra_args = edict(
+    lambda_cd = 0.003,
+    lambda_sd = 0.001,
+    lambda_edge = 0.001,
+    k_geom = 32,
+    alpha_var = 1.0,
+    beta_grad = 1.0,
+    use_geom_select = False,
+)
 # ================================
 
 head_loss = edict(
