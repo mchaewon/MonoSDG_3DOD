@@ -17,14 +17,6 @@ class MonoWAD_FPN3D(nn.Module):
         self.network_cfg = network_cfg
         self.obj_types = network_cfg.obj_types
 
-        # self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
-        # self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
-        # self.lambda_edge = float(getattr(network_cfg, "lambda_edge", 0.01))  # edge loss 가중치
-        # self.k_geom = float(getattr(network_cfg, "k_geom", 32))  
-        # self.alpha_var = float(getattr(network_cfg, "alpha_var", 1.0))  
-        # self.beta_grad = float(getattr(network_cfg, "beta_grad", 1.0))  
-        # self.use_geom_select = getattr(network_cfg, "use_geom_select", False)
-
         extra = getattr(network_cfg, "extra_args", edict())
 
         self.lambda_cd = getattr(extra, "lambda_cd", 0.003)

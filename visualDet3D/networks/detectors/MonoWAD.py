@@ -1,9 +1,12 @@
 import os
+import math
 import torch
+
 import numpy as np
 import torch.nn as nn
 import torch.nn.functional as F
 import matplotlib.pyplot as plt
+
 
 from visualDet3D.networks.backbones.dla import dla102
 from visualDet3D.networks.backbones.dlaup import DLAUp
@@ -101,9 +104,9 @@ class MonoWAD(nn.Module):
             # F_ds shape : torch.Size([1, 256, 36, 160])
 
             # >>> 100 iter마다 F_di 시각화 <<<
-            if training and self.debug_visualize and (self.iter_count % 3600 == 0):
-                self.visualize_feature(F_di, images.shape[-2:], f"./feature_depth_vis/F_di_iter{self.iter_count}.png")
-                self.visualize_feature(F_ds, images.shape[-2:], f"./feature_depth_vis/F_ds_iter{self.iter_count}.png")
+            # if training and self.debug_visualize and (self.iter_count % 3600 == 0):
+            #     self.visualize_feature(F_di, images.shape[-2:], f"./feature_depth_vis/F_di_iter{self.iter_count}.png")
+            #     self.visualize_feature(F_ds, images.shape[-2:], f"./feature_depth_vis/F_ds_iter{self.iter_count}.png")
             
         else:
             # 테스트 모드용 (no GT)
@@ -120,49 +123,50 @@ class MonoWAD(nn.Module):
             losses["L_fc"] = L_fc
             losses["L_cc"] = L_cc
 
-        # ============================
-        # Feature Monitoring Block
-        # ============================
-        if training and (self.iter_count % 100 == 0):  # 원하는 주기로 조절
-            with torch.no_grad():
-                # 1) Variance
-                var_di = F_di.var().detach()
-                var_ds = F_ds.var().detach()
+        # # ============================
+        # # Feature Monitoring Block
+        # # ============================
+        # if training and (self.iter_count % 100 == 0):  # 원하는 주기로 조절
+        #     with torch.no_grad():
+        #         # 1) Variance
+        #         var_di = F_di.var().detach()
+        #         var_ds = F_ds.var().detach()
 
-                # 2) Mean L2 distance
-                l2_dist = ((F_di - F_ds) ** 2).mean().detach()
+        #         # 2) Mean L2 distance
+        #         l2_dist = ((F_di - F_ds) ** 2).mean().detach()
 
-                # 3) Cosine Similarity
-                cos_sim = F.cosine_similarity(
-                    F_di.flatten(1),
-                    F_ds.flatten(1)
-                ).mean().detach()
+        #         # 3) Cosine Similarity
+        #         cos_sim = F.cosine_similarity(
+        #             F_di.flatten(1),
+        #             F_ds.flatten(1)
+        #         ).mean().detach()
 
-                # ========== Terminal Print Formatting (MonoWAD style) ==========
-                log_str = (
-                    f"[MonoWAD] Iter: {self.iter_count} | "
-                    f"F_di_var: {var_di.item():.4f} | "
-                    f"F_ds_var: {var_ds.item():.4f} | "
-                    f"Cos: {cos_sim.item():.4f} | "
-                    f"L2: {l2_dist.item():.4f}"
-                )
-                print(log_str)
+        #         # ========== Terminal Print Formatting (MonoWAD style) ==========
+        #         log_str = (
+        #             f"[MonoWAD] Iter: {self.iter_count} | "
+        #             f"F_di_var: {var_di.item():.4f} | "
+        #             f"F_ds_var: {var_ds.item():.4f} | "
+        #             f"Cos: {cos_sim.item():.4f} | "
+        #             f"L2: {l2_dist.item():.4f}"
+        #         )
+        #         print(log_str)
 
-                # ========== Tensorboard Logging ==========
-                if hasattr(self, 'writer') and self.writer is not None:
-                    step = self.iter_count
-                    self.writer.add_scalar("feat/F_di_var", var_di.item(), step)
-                    self.writer.add_scalar("feat/F_ds_var", var_ds.item(), step)
-                    self.writer.add_scalar("feat/cos_sim", cos_sim.item(), step)
-                    self.writer.add_scalar("feat/l2_dist", l2_dist.item(), step)
-                    self.writer.add_text("feat_monitor/log", log_str, step)
+        #         # ========== Tensorboard Logging ==========
+        #         if hasattr(self, 'writer') and self.writer is not None:
+        #             step = self.iter_count
+        #             self.writer.add_scalar("feat/F_di_var", var_di.item(), step)
+        #             self.writer.add_scalar("feat/F_ds_var", var_ds.item(), step)
+        #             self.writer.add_scalar("feat/cos_sim", cos_sim.item(), step)
+        #             self.writer.add_scalar("feat/l2_dist", l2_dist.item(), step)
+        #             self.writer.add_text("feat_monitor/log", log_str, step)
 
         # (4) Depth + Transformer
         depth, depth_guide, depth_feat = self.dfe(F_di) #F_di 만 넣었을 때도 보기
         # print(f'depth_feat shape : {depth_feat.shape}') #[1, 256, 36, 160]
         # >>> depth_pred 시각화 <<<
-        if self.debug_visualize and (self.iter_count % 3600 == 0):
-            self.visualize_depth(depth, f"./feature_depth_vis/depth_iter{self.iter_count}.png")
+        # if self.debug_visualize and (self.iter_count % 3600 == 0):
+        #     # print("depth visual")
+        #     self.visualize_depth(depth, f"./feature_depth_vis/depth_iter{self.iter_count}.png")
 
         B, C, H, W = F_di.shape #[1, 256, 36, 160]
         depth_feat = depth_feat.permute(0, 2, 3, 1).view(B, H * W, C)
@@ -179,9 +183,9 @@ class MonoWAD(nn.Module):
         feat = feat.permute(0, 2, 1).view(B, C, H, W)
 
         # >>> 100 iter마다 F_di 시각화 <<<
-        if training and self.debug_visualize and (self.iter_count % 3600 == 0):
-            self.visualize_feature(feat, images.shape[-2:], f"./feature_depth_vis/final_feat_iter{self.iter_count}.png")
-
+        # if training and self.debug_visualize and (self.iter_count % 3600 == 0):
+        #     self.visualize_feature(feat, images.shape[-2:], f"./feature_depth_vis/final_feat_iter{self.iter_count}.png")
+            
         if training:
             return F_di, depth, losses
         else:
@@ -227,8 +231,37 @@ class MonoWAD(nn.Module):
         figsize_height = 4
 
         plt.figure(figsize=(figsize_width, figsize_height))
-        plt.imshow(depth, cmap='turbo')
+        plt.imshow(depth, cmap='grey')
         plt.colorbar(fraction=0.046, pad=0.04)
         plt.axis('off')
         plt.savefig(save_path, dpi=250, bbox_inches='tight')
         plt.close()
+
+    def visualize_feature_map_grid(feature_map, num_cols=8, save_path="feature_map_grid.png"):
+        """
+        feature_map : Tensor or numpy array with shape (B, H, W, C)
+                    or (H, W, C) → 둘 다 지원
+        num_cols : 한 row당 몇 개의 채널을 표시할지 결정
+        """
+
+        # feature_map shape 정리
+        if feature_map.ndim == 4:
+            feature_map = feature_map[0]  # (H, W, C)
+        H, W, C = feature_map.shape
+
+        num_rows = math.ceil(C / num_cols)
+
+        # 전체 크기 설정
+        plt.figure(figsize=(num_cols * 2, num_rows * 2))
+
+        for i in range(C):
+            plt.subplot(num_rows, num_cols, i + 1)
+            plt.imshow(feature_map[:, :, i], cmap="gray")
+            plt.axis("off")
+            plt.title(f"ch {i}")
+
+        plt.tight_layout()
+        plt.savefig(save_path, dpi=200)
+        plt.close()
+
+        print(f"Feature map saved to {save_path}")

@@ -1,6 +1,8 @@
 import torch
+import math
 import torch.nn as nn
 import torch.nn.functional as F
+import matplotlib.pyplot as plt
 
 from visualDet3D.networks.utils.registry import DETECTOR_DICT
 from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DHead
@@ -8,6 +10,7 @@ from visualDet3D.networks.heads.depth_losses import bin_depths, DepthFocalLoss
 
 #MonoWAD_DG로 변경
 from visualDet3D.networks.detectors.MonoWAD import MonoWAD
+# from visualDet3D.networks.detectors.MonoSDG_grad import MonoSDG_grad
 
 # 파일명으로 MonoWAD_3D로 변경
 @DETECTOR_DICT.register_module
@@ -65,12 +68,6 @@ class MonoWAD_3D(nn.Module):
         B, C, H, W = F_di.shape
         # print(f'F_di shape : {F_di.shape}') #[1, 256, 36, 160]
 
-        # MonoWAD 내부에서 Transformer까지 돌려도 되지만, 여기서 해도 무방
-        # 검증된 기존 MonoWAD 흐름을 유지하려면, 아래 3줄 대신 core에서 feat 반환 받아도 됨.
-        # (간결성을 위해 core에서 transformer까지 inference 전용으로만 돌리고,
-        #  학습 시엔 여기서 바로 head로 사용 가능하도록 anchor-based head를 F_di에 연결해도 된다.
-        #  다만 기존 파이프를 보존하려면, transformer stage를 core에서 불러 특성정렬을 추천)
-
         # 여기서는 간단히 F_di를 head에 직접 사용 (기존 MonoWAD 헤드 설계가 256-d 특성에 맞춰져 있음)
         cls_preds, reg_preds = self.bbox_head(dict(features=F_di, P2=P2, image=left_images))
         anchors = self.bbox_head.get_anchor(left_images, P2)
@@ -116,6 +113,7 @@ class MonoWAD_3D(nn.Module):
         cls_preds, reg_preds = self.bbox_head(dict(features=feat, P2=P2, image=left_images))
         anchors = self.bbox_head.get_anchor(left_images, P2)
         scores, bboxes, cls_indexes = self.bbox_head.get_bboxes(cls_preds, reg_preds, anchors, P2, left_images)
+        # self.visualize_feature_map_grid(feat, 8, save_path="feature_map_grid.png")
         return scores, bboxes, cls_indexes
 
     # -------- wrapper --------
@@ -125,3 +123,32 @@ class MonoWAD_3D(nn.Module):
             return self.train_forward(*inputs)
         else:
             return self.test_forward(*inputs)
+
+    def visualize_feature_map_grid(self, feature_map, num_cols=8, save_path="feature_map_grid.png"):
+        """
+        feature_map : Tensor or numpy array with shape (B, H, W, C)
+                    or (H, W, C) → 둘 다 지원
+        num_cols : 한 row당 몇 개의 채널을 표시할지 결정
+        """
+
+        # feature_map shape 정리
+        if feature_map.ndim == 4:
+            feature_map = feature_map[0]  # (H, W, C)
+        H, W, C = feature_map.shape
+
+        num_rows = math.ceil(C / num_cols)
+
+        # 전체 크기 설정
+        plt.figure(figsize=(num_cols * 2, num_rows * 2))
+
+        for i in range(C):
+            plt.subplot(num_rows, num_cols, i + 1)
+            plt.imshow(feature_map[:, :, i], cmap="gray")
+            plt.axis("off")
+            plt.title(f"ch {i}")
+
+        plt.tight_layout()
+        plt.savefig(save_path, dpi=200)
+        plt.close()
+
+        print(f"Feature map saved to {save_path}")
