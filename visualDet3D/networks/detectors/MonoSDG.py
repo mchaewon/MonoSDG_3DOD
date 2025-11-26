@@ -2,11 +2,14 @@ import os
 import math
 import torch
 
+import torch
+import torchvision
 import numpy as np
 import torch.nn as nn
+import matplotlib.cm as cm
 import torch.nn.functional as F
-import matplotlib.pyplot as plt
 
+import matplotlib.pyplot as plt
 
 from visualDet3D.networks.backbones.dla import dla102
 from visualDet3D.networks.backbones.dlaup import DLAUp
@@ -91,35 +94,23 @@ class MonoSDG(nn.Module):
 
         Fb = self.neck(levels[self.first_level:]) # levels[3~5]
         # print(f'Fb shape : {Fb.shape}') # [1, 256, 36, 160]
+        self.visualize_feature_grid(Fb, './Fb_vis/Fb_visual.png', cmap_name="viridis")
         E1, E2, E3 = self._get_E123(levels)
 
         # (1) bbox2d 키 체크
         bbox_2d_list = x["bbox2d"] if "bbox2d" in x else None
 
         # (2) Cyclic Disentanglement
-        if bbox_2d_list is not None:
-            F_di, F_ds, cd_loss_dict = self.cyclic(Fb, bbox_2d_list=bbox_2d_list, image_size=images.shape[-2:])
-            L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
-            # F_di shape : torch.Size([1, 256, 36, 160])
-            # F_ds shape : torch.Size([1, 256, 36, 160])
-
-            # >>> 100 iter마다 F_di 시각화 <<<
-            # if training and self.debug_visualize and (self.iter_count % 3600 == 0):
-            #     self.visualize_feature(F_di, images.shape[-2:], f"./feature_depth_vis/F_di_iter{self.iter_count}.png")
-            #     self.visualize_feature(F_ds, images.shape[-2:], f"./feature_depth_vis/F_ds_iter{self.iter_count}.png")
-            
-        else:
-            # 테스트 모드용 (no GT)
-            F_di, F_ds, _ = self.cyclic(Fb, bbox_2d_list=None, image_size=images.shape[-2:])
-            L_gc = L_ic = torch.zeros(1, device=Fb.device)
-
-
+        F_di, F_ds, cd_loss_dict, proposals = self.cyclic(Fb, image_size=images.shape[-2:])
+        L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
+        # F_di shape : torch.Size([1, 256, 36, 160])
+        # F_ds shape : torch.Size([1, 256, 36, 160])
         losses = {"L_gc": L_gc, "L_ic": L_ic,
                 "L_fc": torch.zeros_like(L_gc), "L_cc": torch.zeros_like(L_gc)}
 
         # (3) Self-Distillation — 학습일 때만 수행
         if bbox_2d_list is not None:
-            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, bbox_2d_list, image_size=images.shape[-2:])
+            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, proposals)
             losses["L_fc"] = L_fc
             losses["L_cc"] = L_cc
 
@@ -237,31 +228,85 @@ class MonoSDG(nn.Module):
         plt.savefig(save_path, dpi=250, bbox_inches='tight')
         plt.close()
 
-    def visualize_feature_map_grid(feature_map, num_cols=8, save_path="feature_map_grid.png"):
+
+    def visualize_feature_grid(self, Fb, save_path="Fb_features.png", cmap_name="viridis"):
         """
-        feature_map : Tensor or numpy array with shape (B, H, W, C)
-                    or (H, W, C) → 둘 다 지원
-        num_cols : 한 row당 몇 개의 채널을 표시할지 결정
+        Fb: (B, C, H, W)
+        cmap_name: matplotlib colormap (e.g., 'turbo', 'viridis', 'magma', ...)
         """
+        B, C, H, W = Fb.shape
+        
+        # 첫 번째 배치만 사용
+        feat = Fb[0].detach().cpu()    # (256, 36, 160)
 
-        # feature_map shape 정리
-        if feature_map.ndim == 4:
-            feature_map = feature_map[0]  # (H, W, C)
-        H, W, C = feature_map.shape
+        # Feature normalize per-channel → 0~1
+        feat = (feat - feat.amin(dim=(1,2), keepdim=True))
+        feat = feat / (feat.amax(dim=(1,2), keepdim=True) + 1e-6)
+        feat = feat.numpy()           # → (C, H, W)
 
-        num_rows = math.ceil(C / num_cols)
+        # grid 크기 계산: 256채널 → 16×16
+        grid_cols = int(math.ceil(math.sqrt(C)))   # 16
+        grid_rows = int(math.ceil(C / grid_cols))  # 16
 
-        # 전체 크기 설정
-        plt.figure(figsize=(num_cols * 2, num_rows * 2))
+        # colormap 가져오기
+        cmap = cm.get_cmap(cmap_name)
 
-        for i in range(C):
-            plt.subplot(num_rows, num_cols, i + 1)
-            plt.imshow(feature_map[:, :, i], cmap="gray")
-            plt.axis("off")
-            plt.title(f"ch {i}")
+        # 최종 출력 캔버스 생성 (RGB)
+        canvas = np.zeros((grid_rows * H, grid_cols * W, 3), dtype=np.float32)
 
-        plt.tight_layout()
-        plt.savefig(save_path, dpi=200)
+        idx = 0
+        for r in range(grid_rows):
+            for c in range(grid_cols):
+                if idx >= C:
+                    break
+
+                # 단일 채널 (H×W)
+                ch = feat[idx]
+
+                # colormap 적용 → (H, W, 4) RGBA
+                colored = cmap(ch)[..., :3]  # RGB
+
+                # canvas에 배치
+                canvas[r*H:(r+1)*H, c*W:(c+1)*W] = colored
+
+                idx += 1
+
+        # 저장
+        plt.figure(figsize=(20, 20))
+        plt.imshow(canvas)
+        plt.axis('off')
+
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path, bbox_inches='tight', pad_inches=0)
         plt.close()
+        # print(f"Saved grid visualization → {save_path}")
 
-        print(f"Feature map saved to {save_path}")
+
+    # def visualize_feature_map_grid(feature_map, num_cols=8, save_path="feature_map_grid.png"):
+    #     """
+    #     feature_map : Tensor or numpy array with shape (B, H, W, C)
+    #                 or (H, W, C) → 둘 다 지원
+    #     num_cols : 한 row당 몇 개의 채널을 표시할지 결정
+    #     """
+
+    #     # feature_map shape 정리
+    #     if feature_map.ndim == 4:
+    #         feature_map = feature_map[0]  # (H, W, C)
+    #     H, W, C = feature_map.shape
+
+    #     num_rows = math.ceil(C / num_cols)
+
+    #     # 전체 크기 설정
+    #     plt.figure(figsize=(num_cols * 2, num_rows * 2))
+
+    #     for i in range(C):
+    #         plt.subplot(num_rows, num_cols, i + 1)
+    #         plt.imshow(feature_map[:, :, i], cmap="gray")
+    #         plt.axis("off")
+    #         plt.title(f"ch {i}")
+
+    #     plt.tight_layout()
+    #     plt.savefig(save_path, dpi=200)
+    #     plt.close()
+
+    #     print(f"Feature map saved to {save_path}")

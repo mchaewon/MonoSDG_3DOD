@@ -29,7 +29,7 @@ path.visualDet3D_path = "./visualDet3D"
 path.project_path = "./workdirs"
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
-path.project_path = os.path.join(path.project_path, 'MonoSDG_grad')
+path.project_path = os.path.join(path.project_path, 'MonoSDG')
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
 path.log_path = os.path.join(path.project_path, "log")
@@ -112,6 +112,7 @@ detector.mono_backbone = edict()
 
 # ===== [★ 추가] DG 손실 가중치 =====
 detector.lambda_cd = 0.003   # (L_gc + L_ic): cyclic disentanglement weight
+# detector.lambda_cd = 0.005   # (L_gc + L_ic): cyclic disentanglement weight
 detector.lambda_sd = 0.001   # (L_fc + L_cc): self-distillation weight
 # ================================
 

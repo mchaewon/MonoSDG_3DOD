@@ -9,7 +9,7 @@ from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DH
 from visualDet3D.networks.heads.depth_losses import bin_depths, DepthFocalLoss
 
 #MonoSDG로 변경
-# from visualDet3D.networks.detectors.MonoSDG import MonoSDG
+from visualDet3D.networks.detectors.MonoSDG import MonoSDG
 from visualDet3D.networks.detectors.MonoSDG_grad import MonoSDG_grad
 
 # 파일명으로 MonoSDG3D로 변경

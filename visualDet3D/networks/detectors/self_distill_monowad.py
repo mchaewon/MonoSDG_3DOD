@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torchvision.ops import roi_align
 
 def _region_avg_pool(feature_map, bbox_2d_list, image_size):
     B, C, H, W = feature_map.shape
@@ -100,7 +101,7 @@ class SelfDistillationMonoWAD(nn.Module):
     def cosine_sim(self, a, b):
         return F.cosine_similarity(a.flatten(), b.flatten(), dim=0).item()
 
-    def forward(self, E1, E2, E3, F_di, bbox_2d_list, image_size=None):
+    def forward(self, E1, E2, E3, F_di, proposals):
         # ===== L_fc =====
         # T → Φ → resize → MSE to teacher
         F1 = self.Phi1(self.T1(E1))
@@ -118,20 +119,21 @@ class SelfDistillationMonoWAD(nn.Module):
         L_fc = (F.mse_loss(F1r, Tt) + F.mse_loss(F2r, Tt) + F.mse_loss(F3r, Tt)) / 3.0
 
         # ===== L_cc =====
-        # teacher prob from F_di regions; student prob from F1/F2/F3 regions
+        # teacher (from F_di)
         with torch.no_grad():
-            t_vec = _region_avg_pool(F_di, bbox_2d_list, image_size)         # [B,C]
-            t_logit = self.cls(t_vec)
-            t_prob  = F.softmax(t_logit, dim=-1)                               # teacher y
+            P_t = roi_align(F_di, proposals, output_size=(7,7))  # n×C×7×7
+            P_t = P_t.flatten(1)
+            t_logit = self.cls(P_t)
+            t_prob  = F.softmax(t_logit, dim=-1)     # teacher y
 
         L_cc = 0.0
-        s_vecs = []
-        for Fm in [F1, F2, F3]:
-            s_vec = _region_avg_pool(Fm, bbox_2d_list, image_size)
-            s_vecs.append(s_vec)
-            s_logit = self.cls(s_vec)
+        for Fx in [F1, F2, F3]:
+            Px = roi_align(Fx, proposals, output_size=(7,7))
+            Px = Px.flatten(1)
+            s_logit = self.cls(Px)
             s_logprob = F.log_softmax(s_logit, dim=-1)
             L_cc += self.kl(s_logprob, t_prob)
+
         L_cc /= 3.0
 
         # ====================================================

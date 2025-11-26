@@ -1,130 +1,8 @@
-# import torch
-# import torch.nn as nn
-# import torch.nn.functional as F
-
-# def _cos_sim_mean(a, b):
-#     # a, b: [B, C, H, W]
-#     a_n = F.normalize(a, dim=1)
-#     b_n = F.normalize(b, dim=1)
-#     return (a_n * b_n).mean(dim=[1,2,3])  # [B]
-
-# def _region_avg_pool(feature_map, bbox_2d_list, scale_factor=8):
-#     """
-#     feature_map: [B,C,H,W] (2D feature map on image plane)
-#     bbox_2d_list: list per batch, each is Tensor[[x1,y1,x2,y2], ...] in pixel coords
-#     returns: [B,C] pooled vectors (averaged over all boxes of each image)
-#     """
-#     B, C, H, W = feature_map.shape
-#     device = feature_map.device
-#     pooled_out = []
-#     for b in range(B):
-#         boxes = bbox_2d_list[b]
-#         if boxes is None or len(boxes) == 0:
-#             pooled_out.append(torch.zeros(C, device=device))
-#             continue
-
-#         pooled_each = []
-#         for box in boxes:
-#             # 여기서 scale_factor가 의심됨.
-#             x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
-#             x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
-#             y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
-#             if x2 <= x1 or y2 <= y1:
-#                 continue
-#             region = feature_map[b, :, y1:y2, x1:x2]
-#             if region.numel() == 0:
-#                 continue
-#             pooled = region.mean(dim=(1,2))  # [C]
-#             pooled_each.append(pooled)
-#         if len(pooled_each) == 0:
-#             pooled_out.append(torch.zeros(C, device=device))
-#         else:
-#             pooled_out.append(torch.stack(pooled_each, dim=0).mean(0))
-#     return torch.stack(pooled_out, dim=0)  # [B,C]
-
-# class _Conv3(nn.Module):
-#     def __init__(self, in_c, out_c, k=3):
-#         super().__init__()
-#         p = k // 2
-#         self.net = nn.Sequential(
-#             nn.Conv2d(in_c, out_c, k, 1, p, bias=True),
-#             nn.BatchNorm2d(out_c),
-#             nn.ReLU(inplace=True),
-#             nn.Conv2d(out_c, out_c, k, 1, p, bias=True),
-#             nn.BatchNorm2d(out_c),
-#             nn.ReLU(inplace=True),
-#             nn.Conv2d(out_c, out_c, k, 1, p, bias=True),
-#             nn.BatchNorm2d(out_c),
-#         )
-#     def forward(self, x): return self.net(x)
-
-# class CyclicDisentangleMonoWAD(nn.Module):
-#     """
-#     Single-DGOD의 Cyclic Disentanglement를 MonoWAD dense 구조에 맞춰 구현.
-#     - 입력: Fb (DLAUp 출력 feature, [B, C, H, W])
-#     - 출력: F_di (domain-invariant), F_ds (domain-specific), 손실 dict{L_gc, L_ic}
-#     - L_ic는 GT 2D bbox 기반 region pooling으로 instance-level 대응
-#     """
-#     def __init__(self, channels=256, tau=1.0):
-#         super().__init__()
-#         self.tau = tau
-#         self.EDIR = _Conv3(channels, channels)  # domain-invariant extractor
-#         self.EDSR = _Conv3(channels, channels)  # domain-specific  extractor
-#         # (논문은 3conv; 여기 동일 구성)
-
-#     def forward(self, Fb, bbox_2d_list=None, scale_factor=8):
-#         #Fb : [4, 256, 36, 160]
-#         # 1) 1st pass
-#         F_di = self.EDIR(Fb)   # [B,C,H,W]
-#         F_ds = self.EDSR(Fb)   # [B,C,H,W]
-
-#         # 2) cyclic
-#         Fi2i = self.EDIR(F_di)
-#         Fi2s = self.EDSR(F_di)
-#         Fs2i = self.EDIR(F_ds)
-#         Fs2s = self.EDSR(F_ds)
-
-#         # 3) L_gc (global)
-#         # sim(F_di, Fi2i) vs sim(F_di, Fi2s) ; sim(F_ds, Fs2s) vs sim(F_ds, Fs2i)
-#         # log(exp(pos)/sum(exp(pos)+exp(neg))) 형태
-#         def nce(pos, neg):
-#             # pos, neg: [B]
-#             num = torch.exp(pos / self.tau)
-#             den = torch.exp(pos / self.tau) + torch.exp(neg / self.tau)
-#             return -(torch.log(num / (den + 1e-12) + 1e-12)).mean()
-
-#         s_di_pos = _cos_sim_mean(F_di, Fi2i)
-#         s_di_neg = _cos_sim_mean(F_di, Fi2s)
-
-#         s_ds_pos = _cos_sim_mean(F_ds, Fs2s)
-#         s_ds_neg = _cos_sim_mean(F_ds, Fs2i)
-
-#         L_gc = nce(s_di_pos, s_di_neg) + nce(s_ds_pos, s_ds_neg)
-
-#         # 4) L_ic (instance-level, region pooled)
-#         if bbox_2d_list is None:
-#             L_ic = Fb.new_tensor(0.0)
-#         else:
-#             # teacher P from F_di, student from Fi2i/Fi2s
-#             P = _region_avg_pool(F_di, bbox_2d_list, scale_factor)   # [B,C]
-#             Pi2i = _region_avg_pool(Fi2i, bbox_2d_list, scale_factor)
-#             Pi2s = _region_avg_pool(Fi2s, bbox_2d_list, scale_factor)
-
-#             # cosine sim & NCE
-#             def cos_vec(a, b):  # [B,C]
-#                 a = F.normalize(a, dim=1); b = F.normalize(b, dim=1)
-#                 return (a * b).sum(1)  # [B]
-#             s_pos = cos_vec(P, Pi2i)
-#             s_neg = cos_vec(P, Pi2s)
-#             L_ic = nce(s_pos, s_neg)
-
-#         loss_dict = dict(L_gc=L_gc, L_ic=L_ic)
-#         return F_di, F_ds, loss_dict
-
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torchvision.ops import roi_align
+from torchvision.models.detection.rpn import AnchorGenerator, RPNHead, RegionProposalNetwork
 
 
 def _cos_sim_mean(a, b):
@@ -133,42 +11,42 @@ def _cos_sim_mean(a, b):
     return (a_n * b_n).mean(dim=[1, 2, 3])  # [B]
 
 
-def _region_avg_pool(feature_map, bbox_2d_list, image_size):
-    B, C, H, W = feature_map.shape
-    img_H, img_W=image_size
-    scale_x = img_W / W
-    scale_y = img_H / H
-    device = feature_map.device
+# def _region_avg_pool(feature_map, bbox_2d_list, image_size):
+#     B, C, H, W = feature_map.shape
+#     img_H, img_W=image_size
+#     scale_x = img_W / W
+#     scale_y = img_H / H
+#     device = feature_map.device
 
-    pooled_out = []
-    for b in range(B):
-        boxes = bbox_2d_list[b]
-        if boxes is None or len(boxes) == 0:
-            pooled_out.append(torch.zeros(C, device=device))
-            continue
-        pooled_each = []
-        for box in boxes:
-            # x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
-            # x1 = max(0, min(W - 1, x1))
-            # x2 = max(0, min(W, x2))
-            # y1 = max(0, min(H - 1, y1))
-            # y2 = max(0, min(H, y2))
-            x1 = int(box[0] / scale_x); x2 = int(box[2] / scale_x)
-            y1 = int(box[1] / scale_y); y2 = int(box[3] / scale_y)
-            x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
-            y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
-            if x2 <= x1 or y2 <= y1:
-                continue
-            region = feature_map[b, :, y1:y2, x1:x2]
-            if region.numel() == 0:
-                continue
-            pooled = region.mean(dim=(1, 2))  # [C]
-            pooled_each.append(pooled)
-        if len(pooled_each) == 0:
-            pooled_out.append(torch.zeros(C, device=device))
-        else:
-            pooled_out.append(torch.stack(pooled_each, dim=0).mean(0))
-    return torch.stack(pooled_out, dim=0)  # [B,C]
+#     pooled_out = []
+#     for b in range(B):
+#         boxes = bbox_2d_list[b]
+#         if boxes is None or len(boxes) == 0:
+#             pooled_out.append(torch.zeros(C, device=device))
+#             continue
+#         pooled_each = []
+#         for box in boxes:
+#             # x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
+#             # x1 = max(0, min(W - 1, x1))
+#             # x2 = max(0, min(W, x2))
+#             # y1 = max(0, min(H - 1, y1))
+#             # y2 = max(0, min(H, y2))
+#             x1 = int(box[0] / scale_x); x2 = int(box[2] / scale_x)
+#             y1 = int(box[1] / scale_y); y2 = int(box[3] / scale_y)
+#             x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
+#             y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
+#             if x2 <= x1 or y2 <= y1:
+#                 continue
+#             region = feature_map[b, :, y1:y2, x1:x2]
+#             if region.numel() == 0:
+#                 continue
+#             pooled = region.mean(dim=(1, 2))  # [C]
+#             pooled_each.append(pooled)
+#         if len(pooled_each) == 0:
+#             pooled_out.append(torch.zeros(C, device=device))
+#         else:
+#             pooled_out.append(torch.stack(pooled_each, dim=0).mean(0))
+#     return torch.stack(pooled_out, dim=0)  # [B,C]
 
 
 # ------------------------------
@@ -233,8 +111,26 @@ class CyclicDisentangleMonoWAD(nn.Module):
         self.EDIR = _EDIR(channels, dropout_p=0.5)
         self.EDSR = _EDSR(channels, dropout_p=0.5)
 
+        self.anchor_generator = AnchorGenerator(
+            sizes=((32, 64, 128, 256),),
+            aspect_ratios=((0.5, 1.0, 2.0),)
+        )
+
+        self.rpn_head = RPNHead(channels, self.anchor_generator.num_anchors_per_location()[0])
+
+        self.rpn = RegionProposalNetwork(
+            self.anchor_generator,
+            self.rpn_head,
+            fg_iou_thresh=0.7,
+            bg_iou_thresh=0.3,
+            batch_size_per_image=256,
+            nms_thresh=0.7,
+            pre_nms_top_n={"training": 2000, "testing": 1000},
+            post_nms_top_n={"training": 1000, "testing": 300}
+        )
+
     # def forward(self, Fb, bbox_2d_list=None, scale_factor=8):
-    def forward(self, Fb, bbox_2d_list=None, image_size=None):
+    def forward(self, Fb, image_size=None):
         # image_size: tuple (H_img, W_img)
 
         # 1) 1st pass
@@ -260,20 +156,36 @@ class CyclicDisentangleMonoWAD(nn.Module):
         L_gc = nce(s_di_pos, s_di_neg) + nce(s_ds_pos, s_ds_neg)
 
         # 4) L_ic (instance-level)
-        if bbox_2d_list is None or image_size is None:
+        if image_size is None:
             L_ic = Fb.new_tensor(0.0)
         else:
-            P = _region_avg_pool(F_di, bbox_2d_list, image_size)
-            Pi2i = _region_avg_pool(Fi2i, bbox_2d_list, image_size)
-            Pi2s = _region_avg_pool(Fi2s, bbox_2d_list, image_size)
+            imgH, imgW = image_size
+            images = [{"image_size": (imgH, imgW)} for _ in range(B)]
+            features = {"feat": F_di}
 
-            def cos_vec(a, b):
-                a = F.normalize(a, dim=1)
-                b = F.normalize(b, dim=1)
-                return (a * b).sum(1)  # [B]
-            s_pos = cos_vec(P, Pi2i)
-            s_neg = cos_vec(P, Pi2s)
-            L_ic = nce(s_pos, s_neg)
+            proposals, _ = self.rpn(images, features)
+            # no proposals
+            if len(proposals[0]) == 0:
+                L_ic = Fb.new_tensor(0.0)
+            else:
+                # RoIAlign (each RoI → 7×7 patch)
+                P    = roi_align(F_di,  proposals, output_size=(7, 7))
+                Pi2i = roi_align(Fi2i, proposals, output_size=(7, 7))
+                Pi2s = roi_align(Fi2s, proposals, output_size=(7, 7))
+
+                # flatten
+                def flat_norm(x):
+                    x = x.flatten(1)
+                    return F.normalize(x, dim=1)
+
+                Pf    = flat_norm(P)
+                Pi2if = flat_norm(Pi2i)
+                Pi2sf = flat_norm(Pi2s)
+
+                s_pos = torch.sum(Pf * Pi2if, dim=1)
+                s_neg = torch.sum(Pf * Pi2sf, dim=1)
+
+                L_ic = self.nce(s_pos, s_neg)
 
         loss_dict = dict(L_gc=L_gc, L_ic=L_ic)
-        return F_di, F_ds, loss_dict
+        return F_di, F_ds, loss_dict, proposals
