@@ -9,7 +9,7 @@ cfg.obj_types = ['Car', 'Pedestrian', 'Cyclist']
 ## trainer
 trainer = edict(
     gpu = 0,
-    max_epochs = 120,
+    max_epochs = 180,
     disp_iter = 100,
     save_iter = 5,
     test_iter = 5,
@@ -29,7 +29,7 @@ path.visualDet3D_path = "./visualDet3D"
 path.project_path = "./workdirs"
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
-path.project_path = os.path.join(path.project_path, 'MonoWAD')
+path.project_path = os.path.join(path.project_path, 'MonoSDG_grad')
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
 path.log_path = os.path.join(path.project_path, "log")
@@ -38,7 +38,7 @@ if not os.path.isdir(path.log_path):
 path.checkpoint_path = os.path.join(path.project_path, "checkpoint")
 if not os.path.isdir(path.checkpoint_path):
     os.mkdir(path.checkpoint_path)
-path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoWAD_3D_latest.pth')
+path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoSDG3D_latest.pth')
 path.preprocessed_path = os.path.join(path.project_path, "output")
 if not os.path.isdir(path.preprocessed_path):
     os.mkdir(path.preprocessed_path)
@@ -107,7 +107,7 @@ cfg.data = data
 ## networks
 detector = edict()
 detector.obj_types = cfg.obj_types
-detector.name = 'MonoWAD_3D'
+detector.name = 'MonoSDG3D'
 detector.mono_backbone = edict()
 
 # ===== [★ 추가] DG 손실 가중치 =====

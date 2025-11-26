@@ -37,9 +37,6 @@ class MonoSDG_grad(nn.Module):
     """
     def __init__(self, backbone_arguments=dict(), num_classes=3,
                  lambda_cd=0.01, lambda_sd=0.01
-                #  , att_num_scales: int = 3,
-                #  att_learnable_weights: bool = False,
-                #  att_use_mscp: bool = False
                 ):
         super(MonoSDG_grad, self).__init__()
 
@@ -80,17 +77,17 @@ class MonoSDG_grad(nn.Module):
             [0., 0., 0.],
             [-1., -2., -1.]]]
         )
-
         roberts_x = torch.tensor(
-            [[[1., 0.],
-            [0., -1.]]]
-        ).view(1, 1, 2, 2)
+	    [[[1., 0., 0.],
+	      [0., -1., 0.],
+	      [0., 0., 0.]]]
+	)
 
         roberts_y = torch.tensor(
-            [[[0., 1.],
-            [-1., 0.]]]
-        ).view(1, 1, 2, 2)
-
+            [[[0., 1., 0.],
+              [-1., 0., 0.],
+              [0., 0., 0.]]]
+        )
         laplacian = torch.tensor(
             [[[0., 1., 0.],
             [1., -4., 1.],
@@ -155,7 +152,7 @@ class MonoSDG_grad(nn.Module):
 
         # gradient kernels 적용: (B, K, H_in, W_in)
         G = F.conv2d(gray, self.grad_kernels, padding=1)  # (B, K, H_in, W_in)
-        print(f'G shape : {G.shape}')
+#        print(f'G shape : {G.shape}')
         # gradient energy: 채널 방향 평균 + 절댓값
         grad_energy = G.abs().mean(dim=1, keepdim=True)  # (B,1,H_in,W_in)
 

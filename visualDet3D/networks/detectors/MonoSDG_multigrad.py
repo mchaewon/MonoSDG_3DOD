@@ -21,10 +21,10 @@ from visualDet3D.networks.detectors.cyclic_disentangle_monowad import CyclicDise
 from visualDet3D.networks.detectors.self_distill_monowad import SelfDistillationMonoWAD
 
 # MonoWAD.py 상단
-# from visualDet3D.networks.detectors.gradient_attention import MultiScaleGradAttention
+from visualDet3D.networks.detectors.gradient_attention import MultiScaleGradAttention
 
 
-class MonoSDG_grad(nn.Module):
+class MonoSDG_multigrad(nn.Module):
     """
     MonoWAD core:
     - Backbone (DLA102, return_levels=True)
@@ -35,13 +35,13 @@ class MonoSDG_grad(nn.Module):
     + (여기서 추가) RGB gradient 기반 spatial attention으로 F_di를 weighting해서
       depth branch(dfe) 입력으로 사용.
     """
-    def __init__(self, backbone_arguments=dict(), num_classes=3,
+    def __init__(self, num_classes=3,
                  lambda_cd=0.01, lambda_sd=0.01,
                  att_num_scales: int = 3,
                  att_learnable_weights: bool = False,
                  att_use_mscp: bool = False
                 ):
-        super(MonoSDG_grad, self).__init__()
+        super(MonoSDG_multigrad, self).__init__()
 
         # === Backbone / Neck ===
         self.backbone = dla102(pretrained=True, return_levels=True)

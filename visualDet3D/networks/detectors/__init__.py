@@ -1,4 +1,3 @@
 # from .Detector import MonoWAD_3D
-from .MonoWAD_DG3D import MonoWAD_3D
-# from .MonoWAD_FPN3D import MonoWAD_FPN3D
-# from .MonoWAD_DG3D import MonoSDG_grad
+# from .MonoSDG3D import MonoSDG3D
+from .MonoSDG3D_multigrad import MonoSDG3D_multigrad

@@ -8,13 +8,12 @@ from visualDet3D.networks.utils.registry import DETECTOR_DICT
 from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DHead
 from visualDet3D.networks.heads.depth_losses import bin_depths, DepthFocalLoss
 
-#MonoWAD_DG로 변경
-from visualDet3D.networks.detectors.MonoWAD import MonoWAD
-# from visualDet3D.networks.detectors.MonoSDG_grad import MonoSDG_grad
+#MonoSDG로 변경
+from visualDet3D.networks.detectors.MonoSDG_multigrad import MonoSDG_multigrad
 
-# 파일명으로 MonoWAD_3D로 변경
+# 파일명으로 MonoSDG3D로 변경
 @DETECTOR_DICT.register_module
-class MonoWAD_3D(nn.Module):
+class MonoSDG3D_multigrad(nn.Module):
     """
     train.py가 cfg.detector 전체(edict)를 넘긴다.
     여기서:
@@ -23,20 +22,29 @@ class MonoWAD_3D(nn.Module):
       - 총합 loss: L_cls + L_reg + L_depth + λ_cd(L_gc+L_ic) + λ_sd(L_fc+L_cc)
     """
     def __init__(self, network_cfg):
-        super(MonoWAD_3D, self).__init__()
+        super(MonoSDG3D_multigrad, self).__init__()
         self.network_cfg = network_cfg
         self.obj_types = network_cfg.obj_types
 
-        # loss weight (config.py에서 설정 가능, 기본 0.01/0.01)
-        self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
-        self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
+        # # loss weight (config.py에서 설정 가능, 기본 0.01/0.01)
+        # self.lambda_cd = float(getattr(network_cfg, "lambda_cd", 0.01))
+        # self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
+        
+        extra = getattr(network_cfg, "extra_info", dict())
+        self.lambda_cd = getattr(extra, "lambda_cd", 0.003)
+        self.lambda_sd = getattr(extra, "lambda_sd", 0.001)
+        self.att_num_scales = getattr(extra, "att_num_scales", 3)
+        self.att_learnable_weights = getattr(extra, "att_learnable_weights", False)
+        self.att_use_mscp = getattr(extra, "att_use_mscp", False)
 
         # core (MonoWAD)
-        self.mono_core = MonoWAD(
-            backbone_arguments=getattr(network_cfg, "mono_backbone", dict()),
+        self.mono_core = MonoSDG_multigrad(
             num_classes=len(self.obj_types),
             lambda_cd=self.lambda_cd,
             lambda_sd=self.lambda_sd,
+            att_num_scales=self.att_num_scales,
+            att_learnable_weights=self.att_learnable_weights,
+            att_use_mscp=self.att_use_mscp
         )
 
         # depth / head
