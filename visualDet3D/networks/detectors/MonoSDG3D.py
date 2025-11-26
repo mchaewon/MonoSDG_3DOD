@@ -9,12 +9,12 @@ from visualDet3D.networks.heads.detection_3d_head import AnchorBasedDetection3DH
 from visualDet3D.networks.heads.depth_losses import bin_depths, DepthFocalLoss
 
 #MonoWAD_DG로 변경
-from visualDet3D.networks.detectors.MonoWAD import MonoWAD
+from visualDet3D.networks.detectors.MonoSDG import MonoSDG
 # from visualDet3D.networks.detectors.MonoSDG_grad import MonoSDG_grad
 
 # 파일명으로 MonoWAD_3D로 변경
 @DETECTOR_DICT.register_module
-class MonoWAD_3D(nn.Module):
+class MonoSDG3D(nn.Module):
     """
     train.py가 cfg.detector 전체(edict)를 넘긴다.
     여기서:
@@ -23,7 +23,7 @@ class MonoWAD_3D(nn.Module):
       - 총합 loss: L_cls + L_reg + L_depth + λ_cd(L_gc+L_ic) + λ_sd(L_fc+L_cc)
     """
     def __init__(self, network_cfg):
-        super(MonoWAD_3D, self).__init__()
+        super(MonoSDG3D, self).__init__()
         self.network_cfg = network_cfg
         self.obj_types = network_cfg.obj_types
 

@@ -155,7 +155,7 @@ class MonoSDG_grad(nn.Module):
 
         # gradient kernels 적용: (B, K, H_in, W_in)
         G = F.conv2d(gray, self.grad_kernels, padding=1)  # (B, K, H_in, W_in)
-        print(f'G shape : {G.shape}')
+        # print(f'G shape : {G.shape}') #[1, 6, 288, 1280])
         # gradient energy: 채널 방향 평균 + 절댓값
         grad_energy = G.abs().mean(dim=1, keepdim=True)  # (B,1,H_in,W_in)
 
@@ -180,6 +180,7 @@ class MonoSDG_grad(nn.Module):
         # Backbone & Neck
         levels = self.backbone(images)
         Fb = self.neck(levels[self.first_level:])  # (B,256,36,160)
+        # Fb를 채널별 시각화 진행
         E1, E2, E3 = self._get_E123(levels)
 
         # bbox2d 체크
@@ -244,6 +245,7 @@ class MonoSDG_grad(nn.Module):
         depth_emb = self.dpe(depth_emb, (H, W))
 
         # img_feat: 여기서는 여전히 F_di 기반으로 유지 (DG 구조 영향 최소화)
+        # 이렇게 되면 여기 F_di에 F_depth를 적용하는게 좋지 않을려나?
         img_feat = F_di + self.img_conv(F_di)  # (B,256,36,160)
         img_feat = img_feat.view(B, H * W, C)
 
