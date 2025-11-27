@@ -104,7 +104,7 @@ class SelfDistillationMonoWAD(nn.Module):
     def cosine_sim(self, a, b):
         return F.cosine_similarity(a.flatten(), b.flatten(), dim=0).item()
 
-    def forward(self, E1, E2, E3, F_di, proposals, roi_cls_func, image_size=None):
+    def forward(self, E1, E2, E3, F_di, proposals, roi_cls_func):
         # ===== L_fc =====
         # T → Φ → resize → MSE to teacher
         F1 = self.Phi1(self.T1(E1))
@@ -178,22 +178,22 @@ class SelfDistillationMonoWAD(nn.Module):
         # ====================================================
         #           ★ TensorBoard 없이 로깅 (리스트 저장)
         # ====================================================
-        if self.enable_logging:
+        # if self.enable_logging:
             
-            # 1) Cosine similarity 저장
-            cos_F1 = self.cosine_sim(F1r, Tt)
-            cos_F2 = self.cosine_sim(F2r, Tt)
-            cos_F3 = self.cosine_sim(F3r, Tt)
+        #     # 1) Cosine similarity 저장
+        #     cos_F1 = self.cosine_sim(F1r, Tt)
+        #     cos_F2 = self.cosine_sim(F2r, Tt)
+        #     cos_F3 = self.cosine_sim(F3r, Tt)
 
-            self.cosine_log["F1"].append(cos_F1)
-            self.cosine_log["F2"].append(cos_F2)
-            self.cosine_log["F3"].append(cos_F3)
+        #     self.cosine_log["F1"].append(cos_F1)
+        #     self.cosine_log["F2"].append(cos_F2)
+        #     self.cosine_log["F3"].append(cos_F3)
 
-            # 2) TSNE buffer 저장
-            self.tsne_buffer["teacher"].append(t_vec.cpu())
-            self.tsne_buffer["F1"].append(s_vecs[0].cpu())
-            self.tsne_buffer["F2"].append(s_vecs[1].cpu())
-            self.tsne_buffer["F3"].append(s_vecs[2].cpu())
+        #     # 2) TSNE buffer 저장
+        #     self.tsne_buffer["teacher"].append(t_vec.cpu())
+        #     self.tsne_buffer["F1"].append(s_vecs[0].cpu())
+        #     self.tsne_buffer["F2"].append(s_vecs[1].cpu())
+        #     self.tsne_buffer["F3"].append(s_vecs[2].cpu())
 
 
         return L_fc, L_cc
