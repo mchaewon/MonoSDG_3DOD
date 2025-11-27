@@ -99,15 +99,22 @@ class MonoSDG(nn.Module):
 
         # (1) bbox2d 키 체크
         bbox_2d_list = x["bbox2d"] if "bbox2d" in x else None
+        
+        new_bbox_list = []
+        for box in bbox_2d_list:
+            if not isinstance(box, torch.Tensor):
+                # Numpy -> Tensor 변환 및 GPU 이동 (F_di가 있는 디바이스와 맞춰야 함)
+                box = torch.from_numpy(box).float().to(Fb.device) 
+            new_bbox_list.append(box)
 
         # (2) Cyclic Disentanglement
-        if training and bbox_2d_list is not None:
-            F_di, F_ds, cd_loss_dict = self.cyclic(Fb, bbox_2d_list=bbox_2d_list, image_size=images.shape[-2:])
+        if training and new_bbox_list is not None:
+            F_di, F_ds, cd_loss_dict = self.cyclic(Fb, bbox_2d_list=new_bbox_list, image_size=images.shape[-2:])
             L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
             # F_di shape : torch.Size([1, 256, 36, 160])
             # F_ds shape : torch.Size([1, 256, 36, 160])
 
-            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, bbox_2d_list, roi_cls_func=self.bbox_head.forward_roi, image_size=images.shape[-2:])
+            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, new_bbox_list, roi_cls_func=self.bbox_head.forward_roi)
 
             losses = {"L_gc": L_gc, "L_ic": L_ic, "L_fc": L_fc, "L_cc": L_cc}
 

@@ -398,21 +398,21 @@ def main(config="config/config.py", experiment_name="default", world_size=1, loc
         if is_logging:
             writer.flush()
     
-    # ==============================
-    # 1) Cosine similarity plot
-    # ==============================
-    sd = detector.module.mono_core.self_distill if is_distributed else detector.mono_core.self_distill
-    if is_logging:
-        from tools.visualize_cosine import plot_cosine_log
-        plot_cosine_log(sd)
-        print("[Distill] Cosine similarity plot saved.")
-    # ==============================
-    # 2) TSNE visualization
-    # ==============================
-    if is_logging:
-        from tools.visualize_tsne import visualize_tsne
-        visualize_tsne(sd, save_path="distill_tsne.png")
-        print("[Distill] TSNE visualization saved.")
+    # # ==============================
+    # # 1) Cosine similarity plot
+    # # ==============================
+    # sd = detector.module.mono_core.self_distill if is_distributed else detector.mono_core.self_distill
+    # if is_logging:
+    #     from tools.visualize_cosine import plot_cosine_log
+    #     plot_cosine_log(sd)
+    #     print("[Distill] Cosine similarity plot saved.")
+    # # ==============================
+    # # 2) TSNE visualization
+    # # ==============================
+    # if is_logging:
+    #     from tools.visualize_tsne import visualize_tsne
+    #     visualize_tsne(sd, save_path="distill_tsne.png")
+    #     print("[Distill] TSNE visualization saved.")
 
 if __name__ == '__main__':
     Fire(main)

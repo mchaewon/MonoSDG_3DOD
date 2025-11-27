@@ -525,7 +525,8 @@ class AnchorBasedDetection3DHead(nn.Module):
         num_classes = self.num_classes
         
         # (N, A, K) 형태로 변환
-        x = x.view(N, num_anchors, num_classes)
+        x = x.view(N, num_anchors, num_classes+1)
+        x = x[:, :, :self.num_classes]
 
         # 4. Final Logit Aggregation
         # 하나의 ROI(객체)에 대해 여러 앵커가 예측값을 내놓음.
