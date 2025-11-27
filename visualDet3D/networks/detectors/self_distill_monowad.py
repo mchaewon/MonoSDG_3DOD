@@ -76,15 +76,15 @@ class SelfDistillationMonoWAD(nn.Module):
         self.Phi2 = nn.Conv2d(teacher_ch, teacher_ch, 1)
         self.Phi3 = nn.Conv2d(teacher_ch, teacher_ch, 1)
 
-        # shared classifier for region vector
-        self.cls = nn.Sequential(
-            # 1. Flatten된 특징을 압축하는 FC Layer (그림의 FC 역할)
-            nn.Linear(teacher_ch * 7 * 7, teacher_ch),  # 12544 -> 256
-            nn.ReLU(inplace=True),
-            nn.Linear(teacher_ch, teacher_ch // 2),
-            nn.ReLU(inplace=True),
-            nn.Linear(teacher_ch // 2, num_classes)
-        )
+        # # shared classifier for region vector
+        # self.cls = nn.Sequential(
+        #     # 1. Flatten된 특징을 압축하는 FC Layer (그림의 FC 역할)
+        #     nn.Linear(teacher_ch * 7 * 7, teacher_ch),  # 12544 -> 256
+        #     nn.ReLU(inplace=True),
+        #     nn.Linear(teacher_ch, teacher_ch // 2),
+        #     nn.ReLU(inplace=True),
+        #     nn.Linear(teacher_ch // 2, num_classes)
+        # )
         self.kl = nn.KLDivLoss(reduction='batchmean')
 
         # --------- (추가) 로깅 용 리스트 ---------
@@ -104,7 +104,7 @@ class SelfDistillationMonoWAD(nn.Module):
     def cosine_sim(self, a, b):
         return F.cosine_similarity(a.flatten(), b.flatten(), dim=0).item()
 
-    def forward(self, E1, E2, E3, F_di, proposals):
+    def forward(self, E1, E2, E3, F_di, proposals, roi_cls_func, image_size=None):
         # ===== L_fc =====
         # T → Φ → resize → MSE to teacher
         F1 = self.Phi1(self.T1(E1))
@@ -121,20 +121,56 @@ class SelfDistillationMonoWAD(nn.Module):
 
         L_fc = (F.mse_loss(F1r, Tt) + F.mse_loss(F2r, Tt) + F.mse_loss(F3r, Tt)) / 3.0
 
-        # ===== L_cc =====
-        # teacher (from F_di)
+        # # ===== L_cc =====
+        # # teacher (from F_di)
+        # with torch.no_grad():
+        #     P_t = roi_align(F_di, proposals, output_size=(7,7))  # n×C×7×7
+        #     P_t = P_t.flatten(1)
+        #     t_logit = self.cls(P_t)
+        #     t_prob  = F.softmax(t_logit, dim=-1)     # teacher y
+
+        # L_cc = 0.0
+        # for Fx in [F1, F2, F3]:
+        #     Px = roi_align(Fx, proposals, output_size=(7,7))
+        #     Px = Px.flatten(1)
+        #     s_logit = self.cls(Px)
+        #     s_logprob = F.log_softmax(s_logit, dim=-1)
+        #     L_cc += self.kl(s_logprob, t_prob)
+
+        # L_cc /= 3.0
+
+        # 1. Teacher Logit (from F_di)
         with torch.no_grad():
-            P_t = roi_align(F_di, proposals, output_size=(7,7))  # n×C×7×7
-            P_t = P_t.flatten(1)
-            t_logit = self.cls(P_t)
-            t_prob  = F.softmax(t_logit, dim=-1)     # teacher y
+            # ROI Align (Feature Map에서 GT Box 위치 특징 추출)
+            # proposals는 List[Tensor] 형태여야 roi_align이 처리 가능
+            P_t = roi_align(F_di, proposals, output_size=(7,7)) # [N, C, 7, 7]
+            
+            # [핵심] 3D Head를 통과시켜 Class Logit 획득
+            t_logit = roi_cls_func(P_t) 
+            t_prob  = F.softmax(t_logit, dim=-1) # Teacher는 Softmax 확률값
 
         L_cc = 0.0
+        
+        # 2. Student Logit (from F1, F2, F3)
         for Fx in [F1, F2, F3]:
-            Px = roi_align(Fx, proposals, output_size=(7,7))
-            Px = Px.flatten(1)
-            s_logit = self.cls(Px)
-            s_logprob = F.log_softmax(s_logit, dim=-1)
+            # Student의 ROI 추출
+            # (주의: Fx는 F_di와 해상도가 다를 수 있으므로 spatial_scale 조절이 필요할 수 있으나,
+            #  여기서는 F1r처럼 resize된 것을 쓰지 않고 원본에서 뽑는게 일반적임. 
+            #  다만 편의상 Fx(작은맵)에서 뽑을 땐 roi_align이 알아서 비율 계산 안해주므로 
+            #  spatial_scale을 외부에서 맞춰주거나, 위에서 resize한 F1r 등을 쓰는 게 안전함.
+            #  여기서는 간단히 위에서 resize한 F1r, F2r, F3r을 쓰는 방식을 추천함)
+            
+            # Resize된 Feature(F1r)에서 뽑아야 F_di와 스케일이 맞음
+            if Fx is F1: Px_input = F1r
+            elif Fx is F2: Px_input = F2r
+            else: Px_input = F3r
+            
+            Px = roi_align(Px_input, proposals, output_size=(7,7))
+            
+            # [핵심] 3D Head 통과 (Shared Weights)
+            s_logit = roi_cls_func(Px)
+            s_logprob = F.log_softmax(s_logit, dim=-1) # Student는 Log Softmax
+            
             L_cc += self.kl(s_logprob, t_prob)
 
         L_cc /= 3.0

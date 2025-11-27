@@ -492,3 +492,45 @@ class AnchorBasedDetection3DHead(nn.Module):
         reg_loss = weighted_regression_losses.mean(dim=0, keepdim=True)
 
         return cls_loss, reg_loss, dict(cls_loss=cls_loss, reg_loss=reg_loss, total_loss=cls_loss + reg_loss)
+    
+    # =================================================================
+    # [추가] Self-Distillation을 위한 ROI 처리 함수
+    # =================================================================
+    def forward_roi(self, roi_features):
+        """
+        Args:
+            roi_features: (Total_N, C, 7, 7) - ROI Align으로 추출된 피처
+        Returns:
+            cls_logits: (Total_N, NumClasses) - 각 ROI에 대한 클래스 예측값
+        """
+        x = roi_features
+        
+        # 1. Feature Extraction (Shared Weights)
+        # self.cls_feature_extraction의 마지막 레이어(AnchorFlatten)는 제외하고 실행
+        # 구조: Conv -> Drop -> ReLU -> Conv -> Drop -> ReLU -> Conv(Output) -> AnchorFlatten
+        # 따라서 마지막(-1)을 제외하면 Conv(Output)까지 통과됨
+        
+        # nn.Sequential을 슬라이싱하여 사용
+        conv_layers = self.cls_feature_extraction[:-1] 
+        x = conv_layers(x) # Output Shape: (N, num_anchors * num_classes, 7, 7)
+
+        # 2. Pooling (Spatial Dimension 축소)
+        # 7x7 영역 전체를 대표하는 값을 얻기 위해 평균 풀링
+        x = F.adaptive_avg_pool2d(x, (1, 1)) # Output Shape: (N, num_anchors * num_classes, 1, 1)
+        x = x.flatten(1) # (N, num_anchors * num_classes)
+
+        # 3. Anchor 차원 분리
+        N = x.shape[0]
+        num_anchors = self.anchors.num_anchors # 보통 1~3개
+        num_classes = self.num_classes
+        
+        # (N, A, K) 형태로 변환
+        x = x.view(N, num_anchors, num_classes)
+
+        # 4. Final Logit Aggregation
+        # 하나의 ROI(객체)에 대해 여러 앵커가 예측값을 내놓음.
+        # Teacher로 쓰기 위해 앵커들의 '평균'을 사용하거나 '최대값'을 사용.
+        # 일반화 성능을 위해 평균(mean)을 사용하는 것을 추천.
+        cls_logits = x.mean(dim=1) # (N, num_classes)
+
+        return cls_logits

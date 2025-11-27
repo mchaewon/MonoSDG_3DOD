@@ -94,62 +94,27 @@ class MonoSDG(nn.Module):
 
         Fb = self.neck(levels[self.first_level:]) # levels[3~5]
         # print(f'Fb shape : {Fb.shape}') # [1, 256, 36, 160]
-        self.visualize_feature_grid(Fb, './Fb_vis/Fb_visual.png', cmap_name="viridis")
+        self.visualize_feature_grid(Fb, './Fb_vis/Fb_visual.png', cmap_name="inferno")
         E1, E2, E3 = self._get_E123(levels)
 
         # (1) bbox2d 키 체크
         bbox_2d_list = x["bbox2d"] if "bbox2d" in x else None
 
         # (2) Cyclic Disentanglement
-        F_di, F_ds, cd_loss_dict, proposals = self.cyclic(Fb, images)
-        L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
-        # F_di shape : torch.Size([1, 256, 36, 160])
-        # F_ds shape : torch.Size([1, 256, 36, 160])
-        losses = {"L_gc": L_gc, "L_ic": L_ic,
-                "L_fc": torch.zeros_like(L_gc), "L_cc": torch.zeros_like(L_gc)}
+        if training and bbox_2d_list is not None:
+            F_di, F_ds, cd_loss_dict = self.cyclic(Fb, bbox_2d_list=bbox_2d_list, image_size=images.shape[-2:])
+            L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
+            # F_di shape : torch.Size([1, 256, 36, 160])
+            # F_ds shape : torch.Size([1, 256, 36, 160])
 
-        # (3) Self-Distillation — 학습일 때만 수행
-        if bbox_2d_list is not None:
-            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, proposals)
-            losses["L_fc"] = L_fc
-            losses["L_cc"] = L_cc
+            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, bbox_2d_list, roi_cls_func=self.bbox_head.forward_roi, image_size=images.shape[-2:])
 
-        # # ============================
-        # # Feature Monitoring Block
-        # # ============================
-        # if training and (self.iter_count % 100 == 0):  # 원하는 주기로 조절
-        #     with torch.no_grad():
-        #         # 1) Variance
-        #         var_di = F_di.var().detach()
-        #         var_ds = F_ds.var().detach()
+            losses = {"L_gc": L_gc, "L_ic": L_ic, "L_fc": L_fc, "L_cc": L_cc}
 
-        #         # 2) Mean L2 distance
-        #         l2_dist = ((F_di - F_ds) ** 2).mean().detach()
-
-        #         # 3) Cosine Similarity
-        #         cos_sim = F.cosine_similarity(
-        #             F_di.flatten(1),
-        #             F_ds.flatten(1)
-        #         ).mean().detach()
-
-        #         # ========== Terminal Print Formatting (MonoWAD style) ==========
-        #         log_str = (
-        #             f"[MonoWAD] Iter: {self.iter_count} | "
-        #             f"F_di_var: {var_di.item():.4f} | "
-        #             f"F_ds_var: {var_ds.item():.4f} | "
-        #             f"Cos: {cos_sim.item():.4f} | "
-        #             f"L2: {l2_dist.item():.4f}"
-        #         )
-        #         print(log_str)
-
-        #         # ========== Tensorboard Logging ==========
-        #         if hasattr(self, 'writer') and self.writer is not None:
-        #             step = self.iter_count
-        #             self.writer.add_scalar("feat/F_di_var", var_di.item(), step)
-        #             self.writer.add_scalar("feat/F_ds_var", var_ds.item(), step)
-        #             self.writer.add_scalar("feat/cos_sim", cos_sim.item(), step)
-        #             self.writer.add_scalar("feat/l2_dist", l2_dist.item(), step)
-        #             self.writer.add_text("feat_monitor/log", log_str, step)
+            
+        else:
+            # 테스트 모드용 (no GT)
+            F_di, F_ds, _ = self.cyclic(Fb, bbox_2d_list=None, image_size=images.shape[-2:])
 
         # (4) Depth + Transformer
         depth, depth_guide, depth_feat = self.dfe(F_di) #F_di 만 넣었을 때도 보기
@@ -170,6 +135,8 @@ class MonoSDG(nn.Module):
         img_feat = F_di + self.img_conv(F_di) #[1, 256, 36, 160]
         # print(f'img_feat shape : {img_feat.shape}') 
         img_feat = img_feat.view(B, H * W, C) #[1, 5760, 256]
+
+        # depth aware transformer 
         feat = self.dtr(depth_feat, img_feat, depth_emb)
         feat = feat.permute(0, 2, 1).view(B, C, H, W)
 
