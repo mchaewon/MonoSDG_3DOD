@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import roi_align
+from torchvision.models.detection.image_list import ImageList
 from torchvision.models.detection.rpn import AnchorGenerator, RPNHead, RegionProposalNetwork
 
 
@@ -124,13 +125,14 @@ class CyclicDisentangleMonoWAD(nn.Module):
             fg_iou_thresh=0.7,
             bg_iou_thresh=0.3,
             batch_size_per_image=256,
+            positive_fraction=0.5,  
             nms_thresh=0.7,
             pre_nms_top_n={"training": 2000, "testing": 1000},
             post_nms_top_n={"training": 1000, "testing": 300}
         )
 
     # def forward(self, Fb, bbox_2d_list=None, scale_factor=8):
-    def forward(self, Fb, image_size=None):
+    def forward(self, Fb, images=None):
         # image_size: tuple (H_img, W_img)
 
         # 1) 1st pass
@@ -156,14 +158,28 @@ class CyclicDisentangleMonoWAD(nn.Module):
         L_gc = nce(s_di_pos, s_di_neg) + nce(s_ds_pos, s_ds_neg)
 
         # 4) L_ic (instance-level)
-        if image_size is None:
+        if images is None:
             L_ic = Fb.new_tensor(0.0)
         else:
-            imgH, imgW = image_size
-            images = [{"image_size": (imgH, imgW)} for _ in range(B)]
-            features = {"feat": F_di}
+            tensors = images  # left_images (B,3,H,W)
+            image_sizes = [image.shape[-2:] for image in images]
 
-            proposals, _ = self.rpn(images, features)
+            image_list = ImageList(
+                tensors=tensors,
+                image_sizes=image_sizes
+            )
+
+            features = {"0": F_di}
+            
+            # ---- 여기가 핵심 패치 ----
+            was_training = self.rpn.training
+            self.rpn.eval()
+            with torch.no_grad():
+                proposals, _ = self.rpn(image_list, features)
+            self.rpn.train(was_training)
+            # ----------------------------
+
+            # proposals, _ = self.rpn(image_list, features)
             # no proposals
             if len(proposals[0]) == 0:
                 L_ic = Fb.new_tensor(0.0)
@@ -185,7 +201,7 @@ class CyclicDisentangleMonoWAD(nn.Module):
                 s_pos = torch.sum(Pf * Pi2if, dim=1)
                 s_neg = torch.sum(Pf * Pi2sf, dim=1)
 
-                L_ic = self.nce(s_pos, s_neg)
+                L_ic = nce(s_pos, s_neg)
 
         loss_dict = dict(L_gc=L_gc, L_ic=L_ic)
         return F_di, F_ds, loss_dict, proposals

@@ -32,7 +32,7 @@ class MonoSDG3D(nn.Module):
         self.lambda_sd = float(getattr(network_cfg, "lambda_sd", 0.01))
 
         # core (MonoWAD)
-        self.mono_core = MonoSDG_grad(
+        self.mono_core = MonoSDG(
             backbone_arguments=getattr(network_cfg, "mono_backbone", dict()),
             num_classes=len(self.obj_types),
             lambda_cd=self.lambda_cd,

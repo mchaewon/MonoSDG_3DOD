@@ -3,46 +3,46 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import roi_align
 
-def _region_avg_pool(feature_map, bbox_2d_list, image_size):
-    B, C, H, W = feature_map.shape
-    img_H, img_W=image_size
-    device = feature_map.device
-    scale_x = img_W / W
-    scale_y = img_H / H
+# def _region_avg_pool(feature_map, bbox_2d_list, image_size):
+#     B, C, H, W = feature_map.shape
+#     img_H, img_W=image_size
+#     device = feature_map.device
+#     scale_x = img_W / W
+#     scale_y = img_H / H
 
-    pooled_out = []
-    for b in range(B):
-        boxes = bbox_2d_list[b]
-        if boxes is None or len(boxes) == 0:
-            pooled_out.append(torch.zeros(C, device=device)); continue
-        pooled_each = []
-        for box in boxes:
-            # x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
-            # x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
-            # y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
+#     pooled_out = []
+#     for b in range(B):
+#         boxes = bbox_2d_list[b]
+#         if boxes is None or len(boxes) == 0:
+#             pooled_out.append(torch.zeros(C, device=device)); continue
+#         pooled_each = []
+#         for box in boxes:
+#             # x1, y1, x2, y2 = [int(v.item() / scale_factor) for v in box]
+#             # x1 = max(0, min(W-1, x1)); x2 = max(0, min(W, x2))
+#             # y1 = max(0, min(H-1, y1)); y2 = max(0, min(H, y2))
 
-            # Convert image pixel coords → feature map coords
-            x1 = int(box[0].item() / scale_x)
-            y1 = int(box[1].item() / scale_y)
-            x2 = int(box[2].item() / scale_x)
-            y2 = int(box[3].item() / scale_y)
+#             # Convert image pixel coords → feature map coords
+#             x1 = int(box[0].item() / scale_x)
+#             y1 = int(box[1].item() / scale_y)
+#             x2 = int(box[2].item() / scale_x)
+#             y2 = int(box[3].item() / scale_y)
 
-            # Clamp to valid region
-            x1 = max(0, min(W - 1, x1))
-            x2 = max(0, min(W, x2))
-            y1 = max(0, min(H - 1, y1))
-            y2 = max(0, min(H, y2))
+#             # Clamp to valid region
+#             x1 = max(0, min(W - 1, x1))
+#             x2 = max(0, min(W, x2))
+#             y1 = max(0, min(H - 1, y1))
+#             y2 = max(0, min(H, y2))
             
-            if x2 <= x1 or y2 <= y1: continue
-            region = feature_map[b, :, y1:y2, x1:x2]
-            if region.numel() == 0: continue
-            pooled = region.mean(dim=(1,2))  # [C]
-            pooled_each.append(pooled)
-        if len(pooled_each) == 0:
-            pooled_out.append(torch.zeros(C, device=device))
-        else:
-            pooled_out.append(torch.stack(pooled_each, dim=0).mean(0))
-    return torch.stack(pooled_out, dim=0)  # [B,C]
+#             if x2 <= x1 or y2 <= y1: continue
+#             region = feature_map[b, :, y1:y2, x1:x2]
+#             if region.numel() == 0: continue
+#             pooled = region.mean(dim=(1,2))  # [C]
+#             pooled_each.append(pooled)
+#         if len(pooled_each) == 0:
+#             pooled_out.append(torch.zeros(C, device=device))
+#         else:
+#             pooled_out.append(torch.stack(pooled_each, dim=0).mean(0))
+#     return torch.stack(pooled_out, dim=0)  # [B,C]
 
 class _T(nn.Module):
     def __init__(self, in_c, out_c):
@@ -78,6 +78,9 @@ class SelfDistillationMonoWAD(nn.Module):
 
         # shared classifier for region vector
         self.cls = nn.Sequential(
+            # 1. Flatten된 특징을 압축하는 FC Layer (그림의 FC 역할)
+            nn.Linear(teacher_ch * 7 * 7, teacher_ch),  # 12544 -> 256
+            nn.ReLU(inplace=True),
             nn.Linear(teacher_ch, teacher_ch // 2),
             nn.ReLU(inplace=True),
             nn.Linear(teacher_ch // 2, num_classes)

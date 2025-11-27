@@ -101,7 +101,7 @@ class MonoSDG(nn.Module):
         bbox_2d_list = x["bbox2d"] if "bbox2d" in x else None
 
         # (2) Cyclic Disentanglement
-        F_di, F_ds, cd_loss_dict, proposals = self.cyclic(Fb, image_size=images.shape[-2:])
+        F_di, F_ds, cd_loss_dict, proposals = self.cyclic(Fb, images)
         L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
         # F_di shape : torch.Size([1, 256, 36, 160])
         # F_ds shape : torch.Size([1, 256, 36, 160])
