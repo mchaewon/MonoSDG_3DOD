@@ -103,31 +103,29 @@ class MonoSDG_multigrad(nn.Module):
 
         # bbox2d 체크
         bbox_2d_list = x["bbox2d"] if "bbox2d" in x else None
+        
+        new_bbox_list = []
+        for box in bbox_2d_list:
+            if not isinstance(box, torch.Tensor):
+                # Numpy -> Tensor 변환 및 GPU 이동 (F_di가 있는 디바이스와 맞춰야 함)
+                box = torch.from_numpy(box).float().to(Fb.device) 
+            new_bbox_list.append(box)
 
         # (2) Cyclic Disentanglement
-        if bbox_2d_list is not None:
-            F_di, F_ds, cd_loss_dict = self.cyclic(
-                Fb, bbox_2d_list=bbox_2d_list, image_size=images.shape[-2:]
-            )
+        if training and new_bbox_list is not None:
+            F_di, F_ds, cd_loss_dict = self.cyclic(Fb, bbox_2d_list=new_bbox_list, image_size=images.shape[-2:])
             L_gc, L_ic = cd_loss_dict["L_gc"], cd_loss_dict["L_ic"]
+            # F_di shape : torch.Size([1, 256, 36, 160])
+            # F_ds shape : torch.Size([1, 256, 36, 160])
+
+            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, new_bbox_list, roi_cls_func=self.bbox_head.forward_roi)
+
+            losses = {"L_gc": L_gc, "L_ic": L_ic, "L_fc": L_fc, "L_cc": L_cc}
+
+            
         else:
+            # 테스트 모드용 (no GT)
             F_di, F_ds, _ = self.cyclic(Fb, bbox_2d_list=None, image_size=images.shape[-2:])
-            L_gc = L_ic = torch.zeros(1, device=Fb.device)
-
-        losses = {
-            "L_gc": L_gc, "L_ic": L_ic,
-            "L_fc": torch.zeros_like(L_gc),
-            "L_cc": torch.zeros_like(L_gc)
-        }
-
-        # (3) Self-Distillation — 여기서는 기존 F_di 그대로 사용
-        if bbox_2d_list is not None:
-            L_fc, L_cc = self.self_distill(
-                E1, E2, E3, F_di,
-                bbox_2d_list, image_size=images.shape[-2:]
-            )
-            losses["L_fc"] = L_fc
-            losses["L_cc"] = L_cc
 
         # ============================
         # (4) Depth + Transformer
@@ -168,24 +166,50 @@ class MonoSDG_multigrad(nn.Module):
 
 
     @torch.no_grad()
-    def visualize_grad_attention(self, images, A, save_path):
+    def visualize_grad_attention(self, images, A, save_path, cmap_name='inferno'):
         """
-        images: (B,3,H,W)
-        A: (B,1,h,w)
+        images: (B, 3, H, W) - 정규화된 입력 이미지
+        A: (B, 1, h, w) - Attention Map
         """
-        B = images.size(0)
-
-        # normalize for visualization
-        img_vis = (images - images.min()) / (images.max() - images.min())
-
-        # ↑ interpolate A back to image scale for overlay
+        # 1. Attention Map을 이미지 크기로 Upsampling
+        # (B, 1, H, W)
         A_up = F.interpolate(A, size=images.shape[-2:], mode="bilinear", align_corners=False)
-        A_up = (A_up - A_up.min()) / (A_up.max() - A_up.min())   # normalize
 
-        # create overlay: image + heatmap
-        heat = A_up.repeat(1,3,1,1)
-        overlay = (0.7 * img_vis + 0.3 * heat)
+        # 2. 배치 내의 이미지들을 하나씩 처리 (Colormap 적용을 위해)
+        output_images = []
+        
+        # CPU로 내리고 Numpy로 변환
+        images_np = images.cpu().numpy()
+        A_np = A_up.cpu().numpy()
 
-        # grid로 저장
-        grid = vutils.make_grid(overlay, nrow=1)
+        # Colormap 객체 가져오기
+        cmap = plt.get_cmap(cmap_name)
+
+        for i in range(images.size(0)):
+            # --- (1) 원본 이미지 준비 ---
+            img = images_np[i].transpose(1, 2, 0) # (H, W, 3)
+            # Min-Max Normalize (시각화를 위해 0~1로 맞춤)
+            img = (img - img.min()) / (img.max() - img.min())
+
+            # --- (2) Attention Map 준비 ---
+            attn = A_np[i, 0] # (H, W)
+            # Min-Max Normalize (0~1) -> 중요: 맵 별로 상대적인 강도를 보기 위함
+            attn = (attn - attn.min()) / (attn.max() - attn.min())
+            
+            # --- (3) Colormap 적용 (핵심!) ---
+            # cmap(attn)은 RGBA (H, W, 4)를 반환하므로 RGB (H, W, 3)만 취함
+            heatmap = cmap(attn)[:, :, :3] 
+
+            # --- (4) 섞기 (Overlay) ---
+            # heatmap을 50%, 원본을 50% 섞음
+            overlay = 0.5 * img + 0.5 * heatmap
+            
+            # (H, W, 3) -> (3, H, W) 로 변환하여 리스트에 추가
+            output_images.append(torch.from_numpy(overlay.transpose(2, 0, 1)))
+
+        # 3. 텐서로 다시 합치기
+        output_tensor = torch.stack(output_images)
+
+        # 4. 저장 (make_grid 사용)
+        grid = vutils.make_grid(output_tensor, nrow=4, padding=2, normalize=False)
         vutils.save_image(grid, save_path)

@@ -188,9 +188,22 @@ class MultiScaleGradAttention(nn.Module):
         Att_small = F.interpolate(Att, size=(H_t, W_t),
                                   mode='bilinear', align_corners=False)  # (B,1,H_t,W_t)
 
-        # 6) spatial softmax로 normalize
-        att_flat = Att_small.view(B, -1)           # (B, H_t*W_t)
-        A_flat = F.softmax(att_flat, dim=1)
-        A = A_flat.view(B, 1, H_t, W_t)
+        # # 6) spatial softmax로 normalize
+        # att_flat = Att_small.view(B, -1)           # (B, H_t*W_t)
+        # A_flat = F.softmax(att_flat, dim=1)
+        # A = A_flat.view(B, 1, H_t, W_t)
+        A = torch.sigmoid(Att_small)
+        
+        # # 대안: Min-Max Scaling (가장 확실한 방법)
+        # # 각 배치별로 최소값 0, 최대값 1로 맞춤
+        # B = Att_small.size(0)
+        
+        # # (B, 1, H*W) 로 펴서 min/max 계산
+        # flat = Att_small.view(B, -1)
+        # min_v = flat.min(dim=1, keepdim=True)[0].view(B, 1, 1, 1)
+        # max_v = flat.max(dim=1, keepdim=True)[0].view(B, 1, 1, 1)
+        
+        # # 분모가 0이 되는 것 방지 (+1e-6)
+        # A = (Att_small - min_v) / (max_v - min_v + 1e-6)
 
         return A

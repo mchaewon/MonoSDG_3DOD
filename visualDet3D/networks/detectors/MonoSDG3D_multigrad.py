@@ -50,6 +50,7 @@ class MonoSDG3D_multigrad(nn.Module):
         # depth / head
         self.depth_loss = DepthFocalLoss(96)
         self.bbox_head = AnchorBasedDetection3DHead(**(network_cfg.head))
+        self.mono_core.bbox_head = self.bbox_head  # MonoSDG 내부에서도 head 접근 가능하도록 설정
 
     # -------- train forward --------
     def train_forward(self, *args):
