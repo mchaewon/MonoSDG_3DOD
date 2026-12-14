@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
-from torchvision.ops import nms
+from torchvision.ops import nms, batched_nms
 from easydict import EasyDict
 import numpy as np
 from typing import List, Tuple, Dict
@@ -370,21 +370,25 @@ class AnchorBasedDetection3DHead(nn.Module):
 
 
         bboxes, mask = self._decode(anchor, reg_pred, anchor_mean_std_3d, label, alpha_score)
+        # [fix] _decode는 mask를 적용하지 않은 전체 box를 반환 -> score뿐 아니라 box/label도 같은 mask로 정렬
+        bboxes = bboxes[mask]
+        label = label[mask]
         if img_batch is not None:
             bboxes = self.clipper(bboxes, img_batch)
         cls_score = cls_score[mask]
         max_score = max_score[mask]
 
-        cls_agnostic = getattr(self.test_cfg, 'cls_agnositc', True) # True -> directly NMS; False -> NMS with offsets different categories will not collide
+        # [fix] config 키는 'cls_agnostic'인데 'cls_agnositc'(오타)만 읽어 설정이 항상 무시되고 class-agnostic NMS가 적용됐음.
+        #       오타 키도 하위 호환으로 읽는다. True -> 클래스 무관 NMS; False -> 클래스별 NMS
+        cls_agnostic = getattr(self.test_cfg, 'cls_agnostic', getattr(self.test_cfg, 'cls_agnositc', True))
         nms_iou_thr  = getattr(self.test_cfg, 'nms_iou_thr', 0.5)
-        
+
 
         if cls_agnostic:
             keep_inds = nms(bboxes[:, :4], max_score, nms_iou_thr)
         else:
-            max_coordinate = bboxes.max()
-            nms_bbox = bboxes[:, :4] + label.float().unsqueeze() * (max_coordinate)
-            keep_inds = nms(nms_bbox, max_score, nms_iou_thr)
+            # [fix] 기존 코드는 label.float().unsqueeze() (dim 누락)로 TypeError -> torchvision batched_nms 사용
+            keep_inds = batched_nms(bboxes[:, :4], max_score, label, nms_iou_thr)
 
         bboxes      = bboxes[keep_inds]
         max_score   = max_score[keep_inds]
@@ -423,7 +427,7 @@ class AnchorBasedDetection3DHead(nn.Module):
             bbox_annotation = bbox_annotation[bbox_annotation[:, 4] != -1]#[k]
 
             if len(bbox_annotation) == 0:
-                cls_loss.append(torch.tensor(0).cuda().float())
+                cls_loss.append(cls_scores.new_zeros(()))  # [fix] .cuda() 하드코딩 제거
                 reg_loss.append(reg_preds.new_zeros(self.num_regression_loss_terms))
                 number_of_positives.append(0)
                 continue

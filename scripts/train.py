@@ -324,6 +324,12 @@ def main(config="config/config.py", experiment_name="default", world_size=1, loc
     # === [9] Training loop ===
     global_step = 0
     best_metric = -1e9
+    best_epoch = -1  # [fix] 첫 평가에서 metric이 None이면 아래 print에서 NameError
+
+    if start_epoch >= cfg.trainer.max_epochs:
+        # [fix] 다 끝난 run의 *_latest.pth가 resume되면 학습 없이 조용히 종료되던 문제를 알림
+        print(f"[Warn] resume checkpoint epoch ({start_epoch}) >= max_epochs ({cfg.trainer.max_epochs}): nothing to train. "
+              f"Remove/rename {resume_checkpoint} to start a new run.")
 
     for epoch_num in range(start_epoch, cfg.trainer.max_epochs):
         detector.train()
@@ -389,6 +395,8 @@ def main(config="config/config.py", experiment_name="default", world_size=1, loc
                     'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None
                 }, best_path)
                 print(f"✅ [BEST MODEL UPDATED] Epoch {epoch_num} | val_metric={best_metric:.4f}")
+            elif val_metric is None:
+                print(f"[Warn] Epoch {epoch_num}: validation metric could not be parsed (best={best_metric:.4f} @ {best_epoch})")
             else:
                 print(f"Epoch {epoch_num}: val_metric={val_metric:.4f} (best={best_metric:.4f} @ {best_epoch})")
 

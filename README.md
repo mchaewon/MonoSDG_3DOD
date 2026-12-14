@@ -1,5 +1,7 @@
 ## MonoWAD + Single DGOD
 
+> 데이터 세팅, 수정판 MonoSDG와 MonoGeoDG의 전처리·학습·평가 명령은 [RUN_GUIDE.md](RUN_GUIDE.md)를 본다.
+
 ```
 input clear image
    ↓
@@ -45,7 +47,7 @@ python scripts/depth_gt_compute.py --config=config/config.py
 
 ```
 ./train.sh 0 trainval
-./test.sh 0 latest training # or testing
+./test.sh 0 best   # <gpu> <epoch|best|latest> [split=validation] (자세한 인자: RUN_GUIDE.md)
 ```
 
 ### 4. visualization

@@ -104,7 +104,11 @@ class SelfDistillationMonoWAD(nn.Module):
     def cosine_sim(self, a, b):
         return F.cosine_similarity(a.flatten(), b.flatten(), dim=0).item()
 
-    def forward(self, E1, E2, E3, F_di, proposals, roi_cls_func):
+    def forward(self, E1, E2, E3, F_di, proposals, roi_cls_func, image_size=None):
+        """
+        proposals: List[Tensor(N_i, 4)] — 입력 이미지(augment 후, 예: 288x1280) 좌표계의 GT 2D box
+        image_size: (H_img, W_img). roi_align의 spatial_scale = W_feat / W_img (예: 160/1280 = 1/8)
+        """
         # ===== L_fc =====
         # T → Φ → resize → MSE to teacher
         F1 = self.Phi1(self.T1(E1))
@@ -139,11 +143,22 @@ class SelfDistillationMonoWAD(nn.Module):
 
         # L_cc /= 3.0
 
+        # [fix] 박스가 하나도 없으면 KLDivLoss(batchmean)가 0으로 나눠 NaN -> L_cc = 0
+        if proposals is None or sum(len(b) for b in proposals) == 0:
+            return L_fc, F_di.new_zeros(())
+
+        # [fix] 기존 roi_align 호출에 spatial_scale이 없어(=1.0) 이미지 좌표(최대 1280x288) 박스를
+        #       36x160 feature map에 그대로 적용 -> 대부분의 ROI가 feature map 밖이라 0으로 채워졌음.
+        #       cyclic_disentangle_monowad의 L_ic와 동일하게 W_feat / W_img 를 사용.
+        if image_size is not None:
+            spatial_scale = F_di.shape[-1] / float(image_size[1])
+        else:
+            spatial_scale = 1.0 / 8.0  # DLA102 level3 / DLAUp 출력 stride
         # 1. Teacher Logit (from F_di)
         with torch.no_grad():
             # ROI Align (Feature Map에서 GT Box 위치 특징 추출)
             # proposals는 List[Tensor] 형태여야 roi_align이 처리 가능
-            P_t = roi_align(F_di, proposals, output_size=(7,7)) # [N, C, 7, 7]
+            P_t = roi_align(F_di, proposals, output_size=(7,7), spatial_scale=spatial_scale) # [N, C, 7, 7]
             
             # [핵심] 3D Head를 통과시켜 Class Logit 획득
             t_logit = roi_cls_func(P_t) 
@@ -165,7 +180,7 @@ class SelfDistillationMonoWAD(nn.Module):
             elif Fx is F2: Px_input = F2r
             else: Px_input = F3r
             
-            Px = roi_align(Px_input, proposals, output_size=(7,7))
+            Px = roi_align(Px_input, proposals, output_size=(7,7), spatial_scale=spatial_scale)
             
             # [핵심] 3D Head 통과 (Shared Weights)
             s_logit = roi_cls_func(Px)

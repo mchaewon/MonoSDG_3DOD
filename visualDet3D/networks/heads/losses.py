@@ -37,10 +37,10 @@ class SigmoidFocalLoss(nn.Module):
         cls_loss = focal_weight * bce
 
         ## neglect  0.3 < iou < 0.4 anchors
-        cls_loss = torch.where(torch.ne(targets, -1.0), cls_loss, torch.zeros(cls_loss.shape).cuda())
+        cls_loss = torch.where(torch.ne(targets, -1.0), cls_loss, torch.zeros_like(cls_loss))
 
         ## clamp over confidence and correct ones to prevent overfitting
-        cls_loss = torch.where(torch.lt(cls_loss, 1e-5), torch.zeros(cls_loss.shape).cuda(), cls_loss) #0.02**2 * log(0.98) = 8e-6
+        cls_loss = torch.where(torch.lt(cls_loss, 1e-5), torch.zeros_like(cls_loss), cls_loss) #0.02**2 * log(0.98) = 8e-6
 
         return cls_loss
 
@@ -59,10 +59,10 @@ class SoftmaxFocalLoss(nn.Module):
         cls_loss = focal_weight * bce
 
         ## neglect  0.3 < iou < 0.4 anchors
-        cls_loss = torch.where(torch.ne(targets, -1.0), cls_loss, torch.zeros(cls_loss.shape).cuda())
+        cls_loss = torch.where(torch.ne(targets, -1.0), cls_loss, torch.zeros_like(cls_loss))
 
         ## clamp over confidence and correct ones to prevent overfitting
-        cls_loss = torch.where(torch.lt(cls_loss, 1e-5), torch.zeros(cls_loss.shape).cuda(), cls_loss) #0.02**2 * log(0.98) = 8e-6
+        cls_loss = torch.where(torch.lt(cls_loss, 1e-5), torch.zeros_like(cls_loss), cls_loss) #0.02**2 * log(0.98) = 8e-6
         cls_loss = cls_loss * balance_weights
         return cls_loss
 

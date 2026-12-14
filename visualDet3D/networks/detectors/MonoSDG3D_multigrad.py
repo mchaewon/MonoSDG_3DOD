@@ -68,31 +68,28 @@ class MonoSDG3D_multigrad(nn.Module):
             raise ValueError(f"Unexpected input length: {len(args)}")
 
         # --- core + DG ---
-        F_di, depth_pred, dg_losses = self.mono_core(dict(
+        # [fix] core는 이제 depth-aware transformer 출력(feat, 256-d)을 반환 -> 그것을 head에 사용
+        feat, depth_pred, dg_losses = self.mono_core(dict(
             image=left_images, P2=P2, bbox2d=bbox2d_list, training=True
         ))
         # dg_losses: {'L_gc','L_ic','L_fc','L_cc'}
         depth_output = depth_pred
-        # --- depth/transformer + head ---
-        B, C, H, W = F_di.shape
-        # print(f'F_di shape : {F_di.shape}') #[1, 256, 36, 160]
 
-        # 여기서는 간단히 F_di를 head에 직접 사용 (기존 MonoWAD 헤드 설계가 256-d 특성에 맞춰져 있음)
-        cls_preds, reg_preds = self.bbox_head(dict(features=F_di, P2=P2, image=left_images))
+        cls_preds, reg_preds = self.bbox_head(dict(features=feat, P2=P2, image=left_images))
         anchors = self.bbox_head.get_anchor(left_images, P2)
         cls_loss, reg_loss, loss_dict = self.bbox_head.loss(cls_preds, reg_preds, anchors, annotations, P2)
         # print(f"depth_loss={cls_loss.item():.4f}, reg_loss={reg_loss.item():.4f}")
         
         # depth loss
-        depth_gt = bin_depths(depth_gt, mode = "LID", depth_min=1, depth_max=80, num_bins=96, target=True)
-        if reg_loss.mean() > 0 and not depth_gt is None and not depth_output is None:
-            # print(f'depth loss : {depth_gt.shape}') #[1, 72, 320]
-            depth_gt = depth_gt.unsqueeze(1)
+        # [fix] (1) depth_gt=None이면 bin_depths(None)에서 오류 -> None 체크 후에 binning
+        #       (2) reg_loss==0(positive anchor 없음)일 때 depth_loss가 정의되지 않아 아래 loss_dict.update에서 NameError
+        depth_loss = torch.zeros_like(reg_loss)
+        if reg_loss.mean() > 0 and depth_gt is not None and depth_output is not None:
+            depth_gt = bin_depths(depth_gt, mode = "LID", depth_min=1, depth_max=80, num_bins=96, target=True)
+            depth_gt = depth_gt.unsqueeze(1)  # [B, 1, 72, 320]
             depth_loss = 1.0 * self.depth_loss(depth_output, depth_gt)
-            reg_loss += depth_loss
+            reg_loss = reg_loss + depth_loss
             self.depth_output = depth_output.detach()
-        else:
-            loss_dict['depth_loss'] = torch.zeros_like(reg_loss)
 
         # print(f"depth_loss={depth_loss.item():.4f}, reg_loss={reg_loss.item():.4f}")
 
