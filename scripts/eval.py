@@ -61,13 +61,21 @@ print('CUDA available: {}'.format(torch.cuda.is_available()))
 
 def main(config:str="config/config.py",
         gpu:int=0, 
-        checkpoint_path:str="retinanet_79.pth",
+        checkpoint_path:str=None,
         split_to_test:str='validation',
         data_mode:str='origin',       # 🆕 origin | noise
-        noise_type:str='compression/jpeg_q10'  # 🆕 noise 종류 (compression, blur 등)
+        noise_type:str='compression/jpeg_q10',  # 🆕 noise 종류 (compression, blur 등)
+        epoch:str=None,               # checkpoint_path 미지정 시 {checkpoint_path}/{detector.name}_{epoch}.pth (예: 119, best, latest)
+        strict:bool=True,             # state_dict key 불일치 시 실패 (기존엔 strict=False로 조용히 무시)
         ):
     # Read Config
     cfg = cfg_from_file(config)
+    # [fix] test.sh가 config와 다른 경로(workdirs/MonoWAD/...)를 하드코딩하던 문제 -> config에서 경로를 유도
+    if checkpoint_path is None:
+        if epoch is None:
+            raise ValueError("Give --checkpoint_path or --epoch (e.g. --epoch=119 / best / latest)")
+        checkpoint_path = os.path.join(cfg.path.checkpoint_path, f"{cfg.detector.name}_{epoch}.pth")
+    print(f"[INFO] checkpoint: {checkpoint_path}")
     cfg.trainer.gpu = gpu
     torch.cuda.set_device(cfg.trainer.gpu)
     
@@ -107,7 +115,16 @@ def main(config:str="config/config.py",
     detector = detector.cuda()
 
     state_dict = torch.load(checkpoint_path, map_location=f'cuda:{cfg.trainer.gpu}')
-    detector.load_state_dict(state_dict['model_state_dict'], strict=False)
+    if isinstance(state_dict, dict) and 'model_state_dict' in state_dict:
+        state_dict = state_dict['model_state_dict']
+    # [fix] strict=False로 key 불일치(다른 config/클래스 수의 checkpoint)를 조용히 무시하던 것 -> 기본 strict, 불일치 key 출력
+    missing, unexpected = detector.load_state_dict(state_dict, strict=strict)
+    if missing or unexpected:
+        print(f"[WARN] load_state_dict(strict=False): {len(missing)} missing keys, {len(unexpected)} unexpected keys")
+        for k in list(missing)[:20]:
+            print(f"    missing   : {k}")
+        for k in list(unexpected)[:20]:
+            print(f"    unexpected: {k}")
     detector.eval()
 
     if 'evaluate_func' in cfg.trainer:

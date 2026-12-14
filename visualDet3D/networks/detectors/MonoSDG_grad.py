@@ -19,6 +19,7 @@ from visualDet3D.networks.detectors.dtr import DepthAwareTransformer
 # Single-DGOD modules 
 from visualDet3D.networks.detectors.cyclic_disentangle_monowad import CyclicDisentangleMonoWAD
 from visualDet3D.networks.detectors.self_distill_monowad import SelfDistillationMonoWAD
+from visualDet3D.networks.detectors.MonoSDG import _to_box_tensors
 
 # MonoWAD.py 상단
 # from visualDet3D.networks.detectors.gradient_attention import MultiScaleGradAttention
@@ -124,8 +125,9 @@ class MonoSDG_grad(nn.Module):
         self.lambda_cd = float(lambda_cd)
         self.lambda_sd = float(lambda_sd)
 
-        # Debug flag
-        self.debug_visualize = True
+        # Debug flag: 시각화는 기본 off (켜면 학습 중 vis_interval iter마다 한 번만 저장)
+        self.debug_visualize = False
+        self.vis_interval = 1000
         self.iter_count = 0
 
     @torch.no_grad()
@@ -185,14 +187,8 @@ class MonoSDG_grad(nn.Module):
         E1, E2, E3 = self._get_E123(levels)
 
         # bbox2d 체크
-        bbox_2d_list = x["bbox2d"] if "bbox2d" in x else None
-        
-        new_bbox_list = []
-        for box in bbox_2d_list:
-            if not isinstance(box, torch.Tensor):
-                # Numpy -> Tensor 변환 및 GPU 이동 (F_di가 있는 디바이스와 맞춰야 함)
-                box = torch.from_numpy(box).float().to(Fb.device) 
-            new_bbox_list.append(box)
+        # [fix] 평가 시 bbox2d=None 순회 TypeError, 빈 프레임 (0,) shape -> (0, 4)
+        new_bbox_list = _to_box_tensors(x.get("bbox2d", None), Fb.device)
 
         # (2) Cyclic Disentanglement
         if training and new_bbox_list is not None:
@@ -201,7 +197,8 @@ class MonoSDG_grad(nn.Module):
             # F_di shape : torch.Size([1, 256, 36, 160])
             # F_ds shape : torch.Size([1, 256, 36, 160])
 
-            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, new_bbox_list, roi_cls_func=self.bbox_head.forward_roi)
+            L_fc, L_cc = self.self_distill(E1, E2, E3, F_di, new_bbox_list, roi_cls_func=self.bbox_head.forward_roi,
+                                           image_size=images.shape[-2:])
 
             losses = {"L_gc": L_gc, "L_ic": L_ic, "L_fc": L_fc, "L_cc": L_cc}
 
@@ -218,7 +215,10 @@ class MonoSDG_grad(nn.Module):
 
         # RGB image로부터 attention map A: (B,1,H,W)
         A = self._compute_rgb_grad_attention(images, target_size=(H, W))
-        self.visualize_grad_attention(images, A, "./feature_depth_vis/attention.png")
+        # [fix] 매 forward마다 저장(폴더가 없으면 FileNotFoundError) -> debug 플래그 + 주기로 제한
+        if self.debug_visualize and training and self.iter_count % self.vis_interval == 0:
+            os.makedirs(os.path.dirname("./feature_depth_vis/attention.png"), exist_ok=True)
+            self.visualize_grad_attention(images, A, "./feature_depth_vis/attention.png")
 
         # multi-scale graident
         # A = self.grad_att(images, target_size=(H, W))  # (B,1,H,W)
@@ -244,12 +244,12 @@ class MonoSDG_grad(nn.Module):
         feat = self.dtr(depth_feat, img_feat, depth_emb)
         feat = feat.permute(0, 2, 1).view(B, C, H, W)
 
+        # [fix] 기존에는 F_di를 반환해 gradient attention/DFE/DTR 결과(feat)가 head에 전달되지 않았음.
+        #       (attention A는 depth loss에만 영향, DTR 파라미터는 학습되지 않음) -> feat을 head 입력으로 반환.
         if training:
-            # MonoWAD_3D에서는 F_di를 detection feature로 사용하고,
-            # depth_pred는 depth loss에 사용하므로 기존 인터페이스 유지
-            return F_di, depth, losses
+            return feat, depth, losses
         else:
-            return F_di, depth
+            return feat, depth
 
 
     @torch.no_grad()

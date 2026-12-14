@@ -3,13 +3,15 @@ import os
 import numpy as np
 
 cfg = edict()
-# cfg.obj_types = ['Car']
-cfg.obj_types = ['Car', 'Pedestrian', 'Cyclist']
+# [fix] baseline(MonoWAD 공식 config)과 같은 프로토콜: Car 단일 클래스, batch 4, RandomMirror, 120 epoch
+#       (기존: 3 클래스, batch 1, mirror 없음, 180 epoch -> baseline 수치와 직접 비교 불가)
+cfg.obj_types = ['Car']
+# cfg.obj_types = ['Car', 'Pedestrian', 'Cyclist']
 
 ## trainer
 trainer = edict(
     gpu = 0,
-    max_epochs = 180,
+    max_epochs = 120,
     disp_iter = 100,
     save_iter = 5,
     test_iter = 5,
@@ -29,7 +31,9 @@ path.visualDet3D_path = "./visualDet3D"
 path.project_path = "./workdirs"
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
-path.project_path = os.path.join(path.project_path, 'MonoSDG')
+# [fix] 수정된 코드/프로토콜의 checkpoint·log는 별도 폴더에 저장
+#       (기존 폴더의 *_latest.pth가 자동 resume되어 이전 run을 이어받는 것을 방지; 기존 결과는 보존)
+path.project_path = os.path.join(path.project_path, 'MonoSDG_fix')
 if not os.path.isdir(path.project_path):
     os.mkdir(path.project_path)
 path.log_path = os.path.join(path.project_path, "log")
@@ -39,9 +43,10 @@ path.checkpoint_path = os.path.join(path.project_path, "checkpoint")
 if not os.path.isdir(path.checkpoint_path):
     os.mkdir(path.checkpoint_path)
 path.resume_checkpoint=os.path.join(path.checkpoint_path, 'MonoSDG3D_latest.pth')
-path.preprocessed_path = os.path.join(path.project_path, "output")
-if not os.path.isdir(path.preprocessed_path):
-    os.mkdir(path.preprocessed_path)
+# 전처리 결과(imdb / anchor prior / depth GT)는 데이터·split·클래스별로만 정해지므로 기존 폴더를 그대로 재사용
+# (anchor prior는 클래스별 파일 anchor_mean_Car.npy 등이라 3클래스로 만든 것도 Car 설정에서 그대로 쓸 수 있음)
+path.preprocessed_path = os.path.join("./workdirs", 'MonoSDG', "output")
+os.makedirs(path.preprocessed_path, exist_ok=True)
 path.train_imdb_path = os.path.join(path.preprocessed_path, "training")
 if not os.path.isdir(path.train_imdb_path):
     os.mkdir(path.train_imdb_path)
@@ -73,7 +78,7 @@ cfg.scheduler = scheduler
 
 ## data
 data = edict(
-    batch_size = 1,
+    batch_size = 4,
     num_workers = 2,
     rgb_shape = (288, 1280, 3),
     train_dataset = "KittiMonoDataset",
@@ -94,6 +99,7 @@ data.train_augmentation = [
     edict(type_name='PhotometricDistort', keywords=edict(distort_prob=1.0, contrast_lower=0.5, contrast_upper=1.5, saturation_lower=0.5, saturation_upper=1.5, hue_delta=18.0, brightness_delta=32)),
     edict(type_name='CropTop', keywords=edict(crop_top_index=data.augmentation.crop_top)),
     edict(type_name='Resize', keywords=edict(size=data.augmentation.cropSize)),
+    edict(type_name='RandomMirror', keywords=edict(mirror_prob=0.5)),
     edict(type_name='Normalize', keywords=edict(mean=data.augmentation.rgb_mean, stds=data.augmentation.rgb_std))
 ]
 data.test_augmentation = [

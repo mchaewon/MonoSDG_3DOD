@@ -60,6 +60,7 @@ class Anchors(nn.Module):
         shape = image.shape[2:]
         if self.shape is None or not (shape == self.shape):
             self.shape = image.shape[2:]
+            self.P2 = None  # [fix] anchor 개수(N)가 바뀌므로 P2 기반 useful_mask 캐시도 무효화
             
             image_shape = image.shape[2:]
             image_shape = np.array(image_shape)
@@ -91,13 +92,18 @@ class Anchors(nn.Module):
             #P2 = calibs.P2 #[3, 4]
             #P2 = np.stack([calib for calib in calibs]) #[B, 3, 4]
             P2 = calibs #[B, 3, 4]
-            if self.P2 is not None and torch.all(self.P2 == P2) and self.P2.shape == P2.shape:
+            # [fix] shape 비교를 값 비교보다 먼저 (batch 크기가 바뀌면 torch.all(self.P2 == P2)가 broadcast 오류/오판),
+            #       filtering 여부가 바뀌어도(train/test) mask를 다시 계산
+            if (self.P2 is not None and self.P2.shape == P2.shape
+                    and getattr(self.P2, 'device', None) == getattr(P2, 'device', None)
+                    and getattr(self, '_cached_filtering', None) == is_filtering and torch.all(self.P2 == P2)):
                 if self.readConfigFile:
                     return self.anchors, self.useful_mask, self.anchor_mean_std
                 else:
                     return self.anchors, self.useful_mask
 
-            self.P2 = P2
+            self.P2 = P2.clone() if isinstance(P2, torch.Tensor) else P2
+            self._cached_filtering = is_filtering
             fy = P2[:, 1:2, 1:2] #[B,1, 1]
             cy = P2[:, 1:2, 2:3] #[B,1, 1]
             cx = P2[:, 0:1, 2:3] #[B,1, 1]
@@ -120,7 +126,7 @@ class Anchors(nn.Module):
                                               (world_y3d < self.filter_y_threshold_min_max[1]) *
                                               (world_x3d.abs() < self.filter_x_threshold), dim=1)  #[B,N] any one type lies in target range
             else:
-                self.useful_mask = torch.ones([len(P2), N], dtype=torch.bool, device="cuda")
+                self.useful_mask = torch.ones([len(P2), N], dtype=torch.bool, device=self.anchors.device)  # [fix] cuda 하드코딩
             if self.readConfigFile:
                 return self.anchors, self.useful_mask, self.anchor_mean_std
             else:
